@@ -120,7 +120,6 @@ class LiveMissionTelemetry {
   final int? primaryConfidence;
   final String recommendedAction;
   final String instruction;
-  final String voiceText;
 
   LiveMissionTelemetry({
     required this.missionId,
@@ -137,9 +136,8 @@ class LiveMissionTelemetry {
     this.closestDistanceM,
     this.primaryObstacleClass,
     this.primaryConfidence,
-    this.recommendedAction = "FORWARD",
-    this.instruction = "Path clear. Move Forward.",
-    this.voiceText = "Path clear. Move forward.",
+    this.recommendedAction = "MOVE FORWARD",
+    this.instruction = "Path is clear. Move Forward.",
   });
 
   factory LiveMissionTelemetry.fromJson(Map<String, dynamic> json) {
@@ -161,9 +159,8 @@ class LiveMissionTelemetry {
       closestDistanceM: det['closest_distance_m'] != null ? (det['closest_distance_m']).toDouble() : null,
       primaryObstacleClass: primary != null ? primary['class'] : null,
       primaryConfidence: primary != null ? primary['confidence_pct'] : null,
-      recommendedAction: det['recommended_action'] ?? "FORWARD",
-      instruction: det['instruction'] ?? "Path clear. Move Forward.",
-      voiceText: det['voice_text'] ?? "Path clear. Move forward.",
+      recommendedAction: det['recommended_action'] ?? "MOVE FORWARD",
+      instruction: det['instruction'] ?? "Path is clear. Move Forward.",
     );
   }
 }
@@ -174,9 +171,8 @@ class NavigationGuidance {
   final int? confidencePct;
   final double? distanceM;
   final String safetyStatus;
-  final String recommendedAction; // FORWARD, TURN LEFT, TURN RIGHT, BACKWARD
+  final String recommendedAction; // MOVE FORWARD, MOVE LEFT, MOVE RIGHT, MOVE BACKWARD
   final String instruction;
-  final String voiceText;
   final String arrow;
 
   NavigationGuidance({
@@ -187,7 +183,6 @@ class NavigationGuidance {
     required this.safetyStatus,
     required this.recommendedAction,
     required this.instruction,
-    required this.voiceText,
     required this.arrow,
   });
 
@@ -201,10 +196,47 @@ class NavigationGuidance {
           ? (primary['distance_m']).toDouble()
           : null,
       safetyStatus: json['safety_status'] ?? 'CLEAR',
-      recommendedAction: json['recommended_action'] ?? 'FORWARD',
+      recommendedAction: json['recommended_action'] ?? 'MOVE FORWARD',
       instruction: json['instruction'] ?? 'Path is clear. Move Forward.',
-      voiceText: json['voice_text'] ?? 'Path clear. Move forward.',
-      arrow: json['arrow'] ?? '^ FORWARD ^',
+      arrow: json['arrow'] ?? '^ MOVE FORWARD ^',
+    );
+  }
+}
+
+class LocationUpdate {
+  final int robotId;
+  final int? locationId;
+  final String locationName;
+  final double x;
+  final double y;
+  final int headingDeg;
+  final double distanceTraveledM;
+  final String lastAction;
+  final String positionNote;
+
+  LocationUpdate({
+    required this.robotId,
+    this.locationId,
+    required this.locationName,
+    required this.x,
+    required this.y,
+    required this.headingDeg,
+    required this.distanceTraveledM,
+    required this.lastAction,
+    required this.positionNote,
+  });
+
+  factory LocationUpdate.fromJson(Map<String, dynamic> json) {
+    return LocationUpdate(
+      robotId: json['robot_id'] ?? 1,
+      locationId: json['location_id'],
+      locationName: json['location_name'] ?? 'Lab 7 (Docking Bay)',
+      x: (json['x'] as num?)?.toDouble() ?? 0.0,
+      y: (json['y'] as num?)?.toDouble() ?? 0.0,
+      headingDeg: (json['heading_deg'] as num?)?.toInt() ?? 0,
+      distanceTraveledM: (json['distance_traveled_m'] as num?)?.toDouble() ?? 0.0,
+      lastAction: json['last_action'] ?? 'MOVE FORWARD',
+      positionNote: json['position_note'] ?? 'Ready',
     );
   }
 }

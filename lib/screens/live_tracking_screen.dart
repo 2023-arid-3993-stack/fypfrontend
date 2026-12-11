@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
-import '../services/voice_service.dart';
 import '../widgets/phone_camera_vision_widget.dart';
 
 class LiveTrackingScreen extends StatefulWidget {
@@ -13,44 +11,32 @@ class LiveTrackingScreen extends StatefulWidget {
   final String dropName;
 
   const LiveTrackingScreen({
-    Key? key,
+    super.key,
     required this.missionId,
     required this.selectedRobot,
     required this.onTabChanged,
     required this.pickupName,
     required this.dropName,
-  }) : super(key: key);
+  });
 
   @override
   State<LiveTrackingScreen> createState() => _LiveTrackingScreenState();
 }
 
 class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
-  Timer? _pollTimer;
   LiveMissionTelemetry? telemetry;
-  final VoiceService _voiceService = VoiceService();
+  LocationUpdate? liveLocation;
 
   @override
   void initState() {
     super.initState();
-    _fetchLive();
-    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _fetchLive());
+    _fetchInitialMissionState();
   }
 
-  @override
-  void dispose() {
-    _pollTimer?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _fetchLive() async {
+  Future<void> _fetchInitialMissionState() async {
     final t = await ApiService.getLiveMission(widget.missionId);
     if (mounted && t != null) {
       setState(() => telemetry = t);
-      // Only speak via polling timer when there is an active obstacle alert
-      if (_voiceService.isVoiceEnabled && t.recommendedAction != "FORWARD") {
-        _voiceService.speak(t.voiceText);
-      }
     }
   }
 
@@ -79,24 +65,6 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            icon: Icon(
-              _voiceService.isVoiceEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-              color: _voiceService.isVoiceEnabled ? const Color(0xFF4F46E5) : const Color(0xFF94A3B8),
-            ),
-            tooltip: _voiceService.isVoiceEnabled ? "Mute Voice Guidance" : "Enable Voice Guidance",
-            onPressed: () {
-              setState(() {
-                _voiceService.isVoiceEnabled = !_voiceService.isVoiceEnabled;
-              });
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(_voiceService.isVoiceEnabled ? "Voice Guidance Enabled" : "Voice Guidance Muted"),
-                  duration: const Duration(seconds: 1),
-                ),
-              );
-            },
-          ),
           Padding(
             padding: const EdgeInsets.only(right: 14.0),
             child: Center(
@@ -107,7 +75,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
-                  '● LIVE',
+                  '● WS LIVE',
                   style: TextStyle(fontFamily: 'monospace', fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF15803D)),
                 ),
               ),
@@ -119,11 +87,11 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 6.0),
         child: Column(
           children: [
-            // Live Video Feed Container
+            // Live WebSocket Video Feed Container
             _buildLiveVideoView(),
             const SizedBox(height: 8),
 
-            // Live Navigation Decision Card (LEFT / RIGHT / FORWARD / BACKWARD)
+            // Live Navigation Decision Card (Move Left / Move Right / Move Forward / Move Backward)
             _buildNavigationDecisionBanner(),
             const SizedBox(height: 10),
 
@@ -147,32 +115,35 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
 
   Widget _buildLiveVideoView() {
     return PhoneCameraVisionWidget(
-      isVoiceEnabled: _voiceService.isVoiceEnabled,
-      onGuidanceUpdated: (summary, detections) {
+      robotId: widget.selectedRobot.robotId,
+      missionId: widget.missionId,
+      onGuidanceUpdated: (summary, detections, locUpdate) {
         if (mounted) {
           setState(() {
-            if (telemetry != null) {
-              final primary = summary["primary"];
-              telemetry = LiveMissionTelemetry(
-                missionId: telemetry!.missionId,
-                robotId: telemetry!.robotId,
-                status: telemetry!.status,
-                pickup: telemetry!.pickup,
-                drop: telemetry!.drop,
-                totalDistanceM: telemetry!.totalDistanceM,
-                distanceSoFarM: telemetry!.distanceSoFarM,
-                speedMps: telemetry!.speedMps,
-                etaSeconds: telemetry!.etaSeconds,
-                positionNote: telemetry!.positionNote,
-                safetyStatus: summary["safety_status"] ?? telemetry!.safetyStatus,
-                closestDistanceM: (summary["closest_distance_m"] as num?)?.toDouble() ?? telemetry!.closestDistanceM,
-                primaryObstacleClass: primary != null ? primary["class"] : telemetry!.primaryObstacleClass,
-                primaryConfidence: primary != null ? primary["confidence_pct"] : telemetry!.primaryConfidence,
-                recommendedAction: summary["recommended_action"] ?? telemetry!.recommendedAction,
-                instruction: summary["instruction"] ?? telemetry!.instruction,
-                voiceText: summary["voice_text"] ?? telemetry!.voiceText,
-              );
+            if (locUpdate != null) {
+              liveLocation = LocationUpdate.fromJson(locUpdate);
             }
+            final missionProg = locUpdate?["mission_progress"] as Map<String, dynamic>?;
+            final primary = summary["primary"];
+
+            telemetry = LiveMissionTelemetry(
+              missionId: widget.missionId,
+              robotId: widget.selectedRobot.robotId,
+              status: telemetry?.status ?? 'IN_PROGRESS',
+              pickup: telemetry?.pickup ?? widget.pickupName,
+              drop: telemetry?.drop ?? widget.dropName,
+              totalDistanceM: missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 70,
+              distanceSoFarM: missionProg?["distance_so_far_m"] ?? telemetry?.distanceSoFarM ?? 0,
+              speedMps: (missionProg?["speed_mps"] as num?)?.toDouble() ?? telemetry?.speedMps ?? 0.6,
+              etaSeconds: missionProg?["eta_seconds"] ?? telemetry?.etaSeconds ?? 116,
+              positionNote: liveLocation?.positionNote ?? telemetry?.positionNote ?? 'In transit',
+              safetyStatus: summary["safety_status"] ?? "CLEAR",
+              closestDistanceM: (summary["closest_distance_m"] as num?)?.toDouble(),
+              primaryObstacleClass: primary != null ? primary["class"] : null,
+              primaryConfidence: primary != null ? primary["confidence_pct"] : null,
+              recommendedAction: summary["recommended_action"] ?? "MOVE FORWARD",
+              instruction: summary["instruction"] ?? "Path is clear. Move Forward.",
+            );
           });
         }
       },
@@ -180,115 +151,100 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   Widget _buildNavigationDecisionBanner() {
-    final action = telemetry?.recommendedAction ?? "FORWARD";
+    final action = telemetry?.recommendedAction ?? "MOVE FORWARD";
     final instruction = telemetry?.instruction ?? "Path is clear. Move Forward.";
 
     Color bgColor = const Color(0xFFF0FDF4);
     Color borderColor = const Color(0xFFBBF7D0);
     Color textColor = const Color(0xFF15803D);
     IconData actionIcon = Icons.arrow_upward_rounded;
+    String displayLabel = "Move Forward";
 
-    if (action == "TURN LEFT") {
+    if (action.contains("LEFT")) {
       bgColor = const Color(0xFFFFFBEB);
       borderColor = const Color(0xFFFDE68A);
       textColor = const Color(0xFFB45309);
       actionIcon = Icons.turn_left_rounded;
-    } else if (action == "TURN RIGHT") {
+      displayLabel = "Move Left";
+    } else if (action.contains("RIGHT")) {
       bgColor = const Color(0xFFFFFBEB);
       borderColor = const Color(0xFFFDE68A);
       textColor = const Color(0xFFB45309);
       actionIcon = Icons.turn_right_rounded;
-    } else if (action == "BACKWARD") {
+      displayLabel = "Move Right";
+    } else if (action.contains("BACKWARD")) {
       bgColor = const Color(0xFFFEF2F2);
       borderColor = const Color(0xFFFECACA);
       textColor = const Color(0xFFB91C1C);
       actionIcon = Icons.arrow_downward_rounded;
+      displayLabel = "Move Backward";
     }
 
-    return GestureDetector(
-      onTap: () {
-        _voiceService.speak(telemetry?.voiceText ?? instruction, minIntervalSeconds: 1);
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: borderColor, width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: textColor.withValues(alpha: 0.08),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor, width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: textColor.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: textColor.withValues(alpha: 0.15),
+              shape: BoxShape.circle,
             ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: textColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(actionIcon, color: textColor, size: 22),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'STEER: $action',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                          color: textColor,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      const Spacer(),
-                      Icon(Icons.volume_up_rounded, size: 14, color: textColor),
-                      const SizedBox(width: 3),
-                      Text(
-                        'SPEAK',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w800,
-                          color: textColor,
-                        ),
-                      ),
-                    ],
+            child: Icon(actionIcon, color: textColor, size: 22),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'DECISION: $displayLabel',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: textColor,
+                    letterSpacing: 0.4,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    instruction,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: textColor.withValues(alpha: 0.9),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  instruction,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: textColor.withValues(alpha: 0.9),
                   ),
-                ],
-              ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildObstacleCard() {
-    final obstacleName = telemetry?.primaryObstacleClass?.toUpperCase() ?? "PERSON";
-    final confidence = telemetry?.primaryConfidence ?? 94;
-    final dist = telemetry?.closestDistanceM != null ? telemetry!.closestDistanceM!.toStringAsFixed(1) : "2.4";
+    final hasObstacle = telemetry?.primaryObstacleClass != null;
+    final obstacleName = telemetry?.primaryObstacleClass?.toUpperCase() ?? "NONE";
+    final confidence = telemetry?.primaryConfidence ?? 0;
+    final dist = telemetry?.closestDistanceM != null ? telemetry!.closestDistanceM!.toStringAsFixed(1) : "--";
+    final action = telemetry?.recommendedAction ?? "MOVE FORWARD";
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -303,37 +259,60 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
+              Row(
                 children: [
-                  CircleAvatar(radius: 3.5, backgroundColor: Color(0xFFEF4444)),
-                  SizedBox(width: 6),
-                  Text('DETECTED OBSTACLES', style: TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF64748B), fontWeight: FontWeight.w700, letterSpacing: 0.8)),
+                  CircleAvatar(
+                    radius: 3.5,
+                    backgroundColor: hasObstacle ? const Color(0xFFEF4444) : const Color(0xFF22C55E),
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    'DETECTED OBSTACLES',
+                    style: TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF64748B), fontWeight: FontWeight.w700, letterSpacing: 0.8),
+                  ),
                 ],
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                decoration: BoxDecoration(color: const Color(0xFFFEE2E2), borderRadius: BorderRadius.circular(4)),
-                child: const Text('● 1 IN PATH', style: TextStyle(fontFamily: 'monospace', fontSize: 8, color: Color(0xFFEF4444), fontWeight: FontWeight.w700)),
+                decoration: BoxDecoration(
+                  color: hasObstacle ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  hasObstacle ? '● OBSTACLE IN PATH' : '● PATH CLEAR',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 8,
+                    color: hasObstacle ? const Color(0xFFEF4444) : const Color(0xFF15803D),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
 
-          // Obstacle card
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: const Color(0xFFFFF7ED),
+              color: hasObstacle ? const Color(0xFFFFF7ED) : const Color(0xFFF0FDF4),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFFED7AA)),
+              border: Border.all(color: hasObstacle ? const Color(0xFFFED7AA) : const Color(0xFFBBF7D0)),
             ),
             child: Row(
               children: [
                 Container(
                   width: 36,
                   height: 36,
-                  decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(10)),
-                  child: const Center(child: Text('🚶', style: TextStyle(fontSize: 18))),
+                  decoration: BoxDecoration(
+                    color: hasObstacle ? const Color(0xFFFFEDD5) : const Color(0xFFDCFCE7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    hasObstacle ? Icons.warning_amber_rounded : Icons.check_circle_outline_rounded,
+                    color: hasObstacle ? const Color(0xFFD97706) : const Color(0xFF15803D),
+                    size: 20,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -342,16 +321,23 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                     children: [
                       Row(
                         children: [
-                          Text('$obstacleName ', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                            decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(3)),
-                            child: Text('$confidence% Match', style: const TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF15803D), fontWeight: FontWeight.w700)),
+                          Text(
+                            hasObstacle ? '$obstacleName ' : 'No Obstacle Detected',
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                           ),
+                          if (hasObstacle)
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                              decoration: BoxDecoration(color: const Color(0xFFDCFCE7), borderRadius: BorderRadius.circular(3)),
+                              child: Text('$confidence% Match', style: const TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF15803D), fontWeight: FontWeight.w700)),
+                            ),
                         ],
                       ),
                       const SizedBox(height: 2),
-                      const Text('Corridor pathway · Real-time tracking', style: TextStyle(fontSize: 9.5, color: Color(0xFF64748B))),
+                      Text(
+                        hasObstacle ? 'Real-time WebSocket obstacle avoidance' : 'Corridor clear · Real-time WebSocket stream',
+                        style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B)),
+                      ),
                     ],
                   ),
                 ),
@@ -360,8 +346,13 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                   children: [
                     const Text('DISTANCE', style: TextStyle(fontFamily: 'monospace', fontSize: 7, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700)),
                     Text(
-                      '$dist m',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFFEF4444)),
+                      hasObstacle ? '$dist m' : 'CLEAR',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: hasObstacle ? const Color(0xFFEF4444) : const Color(0xFF15803D),
+                      ),
                     ),
                   ],
                 ),
@@ -370,7 +361,6 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 3 sub metrics: AI MODEL | SAFETY ZONE | AVOIDANCE
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -379,7 +369,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                 children: [
                   Text('AI MODEL', style: TextStyle(fontFamily: 'monospace', fontSize: 7.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700)),
                   SizedBox(height: 2),
-                  Text('YOLOv8', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+                  Text('YOLOv8 ONNX', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
                 ],
               ),
               Column(
@@ -388,18 +378,22 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                   const Text('SAFETY ZONE', style: TextStyle(fontFamily: 'monospace', fontSize: 7.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
                   Text(
-                    telemetry?.safetyStatus ?? 'CAUTION (2.4 m)',
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFD97706)),
+                    telemetry?.safetyStatus ?? 'CLEAR',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: hasObstacle ? const Color(0xFFD97706) : const Color(0xFF15803D),
+                    ),
                   ),
                 ],
               ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text('AVOIDANCE', style: TextStyle(fontFamily: 'monospace', fontSize: 7.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700)),
+                  const Text('DIRECTION', style: TextStyle(fontFamily: 'monospace', fontSize: 7.5, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700)),
                   const SizedBox(height: 2),
                   Text(
-                    telemetry?.recommendedAction == 'FORWARD' ? 'AUTO ACTIVE' : 'STEER ${telemetry?.recommendedAction}',
+                    action,
                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF15803D)),
                   ),
                 ],
@@ -449,7 +443,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('DIST $totalDist m', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
+              Text('DIST $distSoFar / $totalDist m', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
               Text('ETA $etaStr', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
               Text('${speed.toStringAsFixed(1)} m/s', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
             ],
@@ -460,7 +454,10 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   Widget _buildCurrentPositionCard() {
-    final posNote = telemetry?.positionNote ?? "Main Path · En route to ${widget.dropName}";
+    final posNote = liveLocation?.positionNote ?? telemetry?.positionNote ?? "Main Path · En route to ${widget.dropName}";
+    final coordsText = liveLocation != null
+        ? 'Location: ${liveLocation!.locationName} · (${liveLocation!.x}m, ${liveLocation!.y}m) · ${liveLocation!.headingDeg}°'
+        : 'Real-time WebSocket tracking active';
     final safety = telemetry?.safetyStatus ?? "CLEAR";
     final isClear = safety == "CLEAR";
 
@@ -476,7 +473,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'CURRENT POSITION',
+            'CURRENT POSITION & LOCATION UPDATE',
             style: TextStyle(fontFamily: 'monospace', fontSize: 8, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700, letterSpacing: 0.8),
           ),
           const SizedBox(height: 4),
@@ -486,8 +483,8 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            isClear ? 'Corridor clear · Autonomous tracking active' : 'Safety alert: Obstacle in corridor zone',
-            style: TextStyle(fontSize: 10.5, color: isClear ? const Color(0xFF15803D) : const Color(0xFFEF4444), fontWeight: FontWeight.w600),
+            coordsText,
+            style: TextStyle(fontSize: 10.5, color: isClear ? const Color(0xFF15803D) : const Color(0xFFD97706), fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
           Row(

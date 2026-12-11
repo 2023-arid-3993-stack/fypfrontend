@@ -1,19 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:camera/camera.dart';
 import '../services/api_service.dart';
-import '../services/voice_service.dart';
 import 'mjpeg_viewer.dart';
 
 class PhoneCameraVisionWidget extends StatefulWidget {
-  final Function(Map<String, dynamic> summary, List<dynamic> detections)? onGuidanceUpdated;
-  final bool isVoiceEnabled;
+  final int robotId;
+  final int? missionId;
+  final Function(
+    Map<String, dynamic> summary,
+    List<dynamic> detections,
+    Map<String, dynamic>? locationUpdate,
+  )? onGuidanceUpdated;
 
   const PhoneCameraVisionWidget({
-    Key? key,
+    super.key,
+    this.robotId = 1,
+    this.missionId,
     this.onGuidanceUpdated,
-    this.isVoiceEnabled = true,
-  }) : super(key: key);
+  });
 
   @override
   State<PhoneCameraVisionWidget> createState() => _PhoneCameraVisionWidgetState();
@@ -23,17 +30,27 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
   CameraController? _cameraController;
   List<CameraDescription>? _cameras;
   bool _isCameraReady = false;
-  bool _isProcessingFrame = false;
   bool _usePhoneCamera = true;
-  Timer? _frameStreamTimer;
+  bool _disposed = false;
+
+  // WebSocket persistent connection state
+  WebSocket? _ws;
+  bool _wsConnected = false;
+  bool _wsConnecting = false;
+  bool _isCapturing = false;
+  bool _awaitingServerResponse = false;
+  Timer? _reconnectTimer;
+  Timer? _ackTimeoutTimer;
+
   String _cameraStatus = "Initializing camera...";
   String? _networkError;
   int _successFrames = 0;
+  double _frameWidth = 480.0;
+  double _frameHeight = 640.0;
 
   List<dynamic> _detections = [];
   Map<String, dynamic>? _latestSummary;
-
-  final VoiceService _voiceService = VoiceService();
+  Map<String, dynamic>? _locationUpdate;
 
   @override
   void initState() {
@@ -54,7 +71,6 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
         return;
       }
 
-      // Select back camera by default
       final backCamera = _cameras!.firstWhere(
         (cam) => cam.lensDirection == CameraLensDirection.back,
         orElse: () => _cameras!.first,
@@ -69,15 +85,15 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 
       await _cameraController!.initialize();
 
-      if (mounted) {
+      if (mounted && !_disposed) {
         setState(() {
           _isCameraReady = true;
           _cameraStatus = "Camera Ready";
         });
-        _startStreamingFrames();
+        _connectWebSocket();
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && !_disposed) {
         setState(() {
           _cameraStatus = "Camera Error: $e";
           _usePhoneCamera = false;
@@ -86,65 +102,162 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
     }
   }
 
-  void _startStreamingFrames() {
-    _frameStreamTimer?.cancel();
-    // Capture & send frames every 450ms (~2.2 FPS, optimal stability for Android CameraX)
-    _frameStreamTimer = Timer.periodic(const Duration(milliseconds: 450), (timer) {
-      _captureAndSendFrame();
+  Future<void> _connectWebSocket() async {
+    if (_disposed || !_usePhoneCamera || _wsConnecting || _wsConnected) return;
+
+    _wsConnecting = true;
+    final wsUrl = ApiService.getVisionWebSocketUrl(
+      robotId: widget.robotId,
+      missionId: widget.missionId,
+    );
+
+    try {
+      final socket = await WebSocket.connect(wsUrl).timeout(const Duration(seconds: 4));
+      if (_disposed || !_usePhoneCamera) {
+        await socket.close();
+        _wsConnecting = false;
+        return;
+      }
+
+      _ws = socket;
+      _wsConnected = true;
+      _wsConnecting = false;
+      _awaitingServerResponse = false;
+
+      if (mounted) {
+        setState(() {
+          _networkError = null;
+        });
+      }
+
+      socket.listen(
+        _onWebSocketMessage,
+        onError: (err) => _handleWebSocketDisconnect("WebSocket error: $err"),
+        onDone: () => _handleWebSocketDisconnect("WebSocket closed"),
+        cancelOnError: true,
+      );
+
+      // Start continuous frame streaming over the open WebSocket
+      _sendNextFrame();
+    } catch (e) {
+      _wsConnecting = false;
+      _handleWebSocketDisconnect("Cannot connect WebSocket at $wsUrl");
+    }
+  }
+
+  void _onWebSocketMessage(dynamic data) {
+    if (_disposed || !mounted) return;
+    _ackTimeoutTimer?.cancel();
+    _awaitingServerResponse = false;
+
+    try {
+      if (data is String) {
+        final result = jsonDecode(data) as Map<String, dynamic>;
+        if (result["type"] == "vision_result") {
+          final detections = result["detections"] as List<dynamic>? ?? [];
+          final summary = result["summary"] as Map<String, dynamic>? ?? {};
+          final locUpdate = result["location_update"] as Map<String, dynamic>?;
+          final fw = (result["frame_width"] as num?)?.toDouble();
+          final fh = (result["frame_height"] as num?)?.toDouble();
+
+          setState(() {
+            _detections = detections;
+            _latestSummary = summary;
+            _locationUpdate = locUpdate;
+            if (fw != null && fw > 0) _frameWidth = fw;
+            if (fh != null && fh > 0) _frameHeight = fh;
+            _networkError = null;
+            _successFrames++;
+          });
+
+          widget.onGuidanceUpdated?.call(summary, detections, locUpdate);
+        }
+      }
+    } catch (e) {
+      // Ignore malformed frame payload and keep streaming
+    }
+
+    // Immediately capture and send the next frame for smooth real-time streaming
+    Future.delayed(const Duration(milliseconds: 35), () {
+      if (!_disposed && _wsConnected && _usePhoneCamera) {
+        _sendNextFrame();
+      }
     });
   }
 
-  Future<void> _captureAndSendFrame() async {
-    if (!_isCameraReady ||
+  Future<void> _sendNextFrame() async {
+    if (_disposed ||
+        !_isCameraReady ||
         _cameraController == null ||
         !_cameraController!.value.isInitialized ||
-        _isProcessingFrame ||
-        !_usePhoneCamera) {
+        !_usePhoneCamera ||
+        !_wsConnected ||
+        _ws == null ||
+        _isCapturing ||
+        _awaitingServerResponse) {
       return;
     }
 
-    _isProcessingFrame = true;
+    _isCapturing = true;
     try {
       final xfile = await _cameraController!.takePicture();
       final bytes = await xfile.readAsBytes();
-
-      final result = await ApiService.uploadFrame(bytes);
-      if (result != null && mounted) {
-        final detections = result["detections"] as List<dynamic>? ?? [];
-        final summary = result["summary"] as Map<String, dynamic>? ?? {};
-
-        setState(() {
-          _detections = detections;
-          _latestSummary = summary;
-          _networkError = null;
-          _successFrames++;
-        });
-
-        if (widget.onGuidanceUpdated != null) {
-          widget.onGuidanceUpdated!(summary, detections);
-        }
-
-        // Voice Guidance Check
-        if (widget.isVoiceEnabled && summary.containsKey("voice_text")) {
-          final voiceText = summary["voice_text"] as String? ?? "";
-          if (voiceText.isNotEmpty) {
-            _voiceService.speak(voiceText);
-          }
-        }
-      } else if (mounted) {
-        setState(() {
-          _networkError = "Cannot reach server at ${ApiService.baseUrl}";
-        });
+      if (_disposed || !_wsConnected || _ws == null) {
+        _isCapturing = false;
+        return;
       }
+
+      _awaitingServerResponse = true;
+      _ackTimeoutTimer?.cancel();
+      _ackTimeoutTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (!_disposed && _awaitingServerResponse) {
+          _awaitingServerResponse = false;
+          _sendNextFrame();
+        }
+      });
+
+      _ws!.add(bytes);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _networkError = "Connection error: $e";
-        });
+      _awaitingServerResponse = false;
+      if (_wsConnected && !_disposed) {
+        Future.delayed(const Duration(milliseconds: 200), _sendNextFrame);
       }
     } finally {
-      _isProcessingFrame = false;
+      _isCapturing = false;
     }
+  }
+
+  void _handleWebSocketDisconnect(String reason) {
+    _ackTimeoutTimer?.cancel();
+    _ws = null;
+    _wsConnected = false;
+    _awaitingServerResponse = false;
+
+    if (mounted && !_disposed) {
+      setState(() {
+        _networkError = reason;
+      });
+    }
+
+    if (!_disposed && _usePhoneCamera) {
+      _reconnectTimer?.cancel();
+      _reconnectTimer = Timer(const Duration(seconds: 2), () {
+        if (!_disposed && _usePhoneCamera) {
+          _connectWebSocket();
+        }
+      });
+    }
+  }
+
+  void _closeWebSocket() {
+    _reconnectTimer?.cancel();
+    _ackTimeoutTimer?.cancel();
+    _wsConnected = false;
+    _awaitingServerResponse = false;
+    try {
+      _ws?.close();
+    } catch (_) {}
+    _ws = null;
   }
 
   void _showIpDialog() {
@@ -158,14 +271,14 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Enter the laptop IP (current: http://10.236.58.218:8000):',
+              'Enter the laptop IP running the FastAPI server:',
               style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: controller,
               decoration: InputDecoration(
-                hintText: 'http://10.236.58.218:8000',
+                hintText: 'http://192.168.18.25:8000',
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               ),
             ),
@@ -181,9 +294,11 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
               final newUrl = controller.text.trim();
               if (newUrl.isNotEmpty) {
                 ApiService.setBaseUrl(newUrl);
+                _closeWebSocket();
                 setState(() {
                   _networkError = null;
                 });
+                _connectWebSocket();
               }
               Navigator.pop(ctx);
             },
@@ -196,13 +311,17 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 
   @override
   void dispose() {
-    _frameStreamTimer?.cancel();
+    _disposed = true;
+    _closeWebSocket();
     _cameraController?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final action = _latestSummary?["recommended_action"] as String? ?? "MOVE FORWARD";
+    final isClear = action == "MOVE FORWARD" || action == "FORWARD";
+
     return Container(
       width: double.infinity,
       height: 230,
@@ -223,7 +342,6 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Video Preview (Phone Camera or Robot MJPEG Feed)
             _usePhoneCamera ? _buildPhoneCameraView() : _buildRobotMjpegView(),
 
             // Top Status & Switch HUD
@@ -240,7 +358,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                       color: Colors.black.withValues(alpha: 0.65),
                       borderRadius: BorderRadius.circular(6),
                       border: Border.all(
-                        color: (_networkError == null)
+                        color: (_wsConnected && _networkError == null)
                             ? const Color(0xFF22C55E).withValues(alpha: 0.5)
                             : const Color(0xFFEF4444).withValues(alpha: 0.5),
                       ),
@@ -252,14 +370,16 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                           width: 8,
                           height: 8,
                           decoration: BoxDecoration(
-                            color: (_networkError == null) ? const Color(0xFF22C55E) : const Color(0xFFEF4444),
+                            color: (_wsConnected && _networkError == null)
+                                ? const Color(0xFF22C55E)
+                                : const Color(0xFFEF4444),
                             shape: BoxShape.circle,
                           ),
                         ),
                         const SizedBox(width: 6),
                         Text(
                           _usePhoneCamera
-                              ? (_networkError == null ? 'YOLOv8 ONLINE ($_successFrames)' : 'SERVER OFFLINE')
+                              ? (_wsConnected ? 'WS STREAM ($_successFrames)' : 'WS RECONNECTING')
                               : 'ROBOT MJPEG STREAM',
                           style: const TextStyle(
                             fontFamily: 'monospace',
@@ -272,7 +392,6 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                     ),
                   ),
 
-                  // Toggle Button (Switch between Phone Camera & Robot Stream)
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -300,9 +419,9 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                           setState(() {
                             _usePhoneCamera = !_usePhoneCamera;
                             if (_usePhoneCamera && _isCameraReady) {
-                              _startStreamingFrames();
+                              _connectWebSocket();
                             } else {
-                              _frameStreamTimer?.cancel();
+                              _closeWebSocket();
                             }
                           });
                         },
@@ -366,7 +485,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                 ),
               ),
 
-            // Bottom Detections HUD
+            // Bottom Detections & Location HUD
             if (_usePhoneCamera && _latestSummary != null)
               Positioned(
                 bottom: 8,
@@ -375,36 +494,52 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.8),
+                    color: Colors.black.withValues(alpha: 0.82),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: (_latestSummary!["recommended_action"] == "FORWARD")
-                          ? const Color(0xFF22C55E)
-                          : const Color(0xFFEF4444),
+                      color: isClear ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        (_latestSummary!["recommended_action"] == "FORWARD")
+                        isClear
                             ? Icons.navigation_rounded
-                            : Icons.warning_amber_rounded,
-                        color: (_latestSummary!["recommended_action"] == "FORWARD")
-                            ? const Color(0xFF22C55E)
-                            : const Color(0xFFF59E0B),
+                            : (action.contains("LEFT")
+                                ? Icons.turn_left_rounded
+                                : (action.contains("RIGHT") ? Icons.turn_right_rounded : Icons.warning_amber_rounded)),
+                        color: isClear ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
                         size: 16,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          _latestSummary!["instruction"] ?? "Scanning corridor...",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              _latestSummary!["instruction"] ?? "Scanning corridor...",
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (_locationUpdate != null)
+                              Text(
+                                '${_locationUpdate!["location_name"]} · (${_locationUpdate!["x"]}m, ${_locationUpdate!["y"]}m)',
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  color: Color(0xFF93C5FD),
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
                         ),
                       ),
                       if (_detections.isNotEmpty)
@@ -457,7 +592,11 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
         CameraPreview(_cameraController!),
         if (_detections.isNotEmpty)
           CustomPaint(
-            painter: YoloBoundingBoxPainter(detections: _detections),
+            painter: YoloBoundingBoxPainter(
+              detections: _detections,
+              frameWidth: _frameWidth,
+              frameHeight: _frameHeight,
+            ),
           ),
       ],
     );
@@ -474,23 +613,25 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 /// Paints YOLOv8 detection boxes and distance tags directly on top of the CameraPreview
 class YoloBoundingBoxPainter extends CustomPainter {
   final List<dynamic> detections;
+  final double frameWidth;
+  final double frameHeight;
 
-  YoloBoundingBoxPainter({required this.detections});
+  YoloBoundingBoxPainter({
+    required this.detections,
+    this.frameWidth = 480.0,
+    this.frameHeight = 640.0,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (detections.isEmpty) return;
 
+    final double scaleX = size.width / frameWidth;
+    final double scaleY = size.height / frameHeight;
+
     for (var det in detections) {
       final bbox = det['bbox'] as List<dynamic>?;
       if (bbox == null || bbox.length < 4) continue;
-
-      // Normalized/Scale: assuming camera frames are typically 640x480
-      final double origW = 640.0;
-      final double origH = 480.0;
-
-      final double scaleX = size.width / origW;
-      final double scaleY = size.height / origH;
 
       final double left = (bbox[0] as num).toDouble() * scaleX;
       final double top = (bbox[1] as num).toDouble() * scaleY;
@@ -502,7 +643,6 @@ class YoloBoundingBoxPainter extends CustomPainter {
       final int conf = (det['confidence_pct'] as num?)?.toInt() ?? 90;
       final String zone = det['zone'] as String? ?? 'CENTER';
 
-      // Pick color based on distance
       Color boxColor = const Color(0xFF22C55E); // Green
       if (dist < 1.8) {
         boxColor = const Color(0xFFEF4444); // Red
@@ -515,17 +655,14 @@ class YoloBoundingBoxPainter extends CustomPainter {
         ..strokeWidth = 2.5
         ..style = PaintingStyle.stroke;
 
-      // Draw bounding box
       final rect = Rect.fromLTRB(left, top, right, bottom);
       canvas.drawRect(rect, paint);
 
-      // Draw center target crosshair
       final cx = (left + right) / 2;
       final cy = (top + bottom) / 2;
       canvas.drawLine(Offset(cx - 8, cy), Offset(cx + 8, cy), paint);
       canvas.drawLine(Offset(cx, cy - 8), Offset(cx, cy + 8), paint);
 
-      // Draw label badge
       final label = '$cls $conf% | ${dist.toStringAsFixed(1)}m [$zone]';
       final textSpan = TextSpan(
         text: label,

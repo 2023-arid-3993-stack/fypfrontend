@@ -5,7 +5,7 @@ import '../models/models.dart';
 
 class ApiService {
   // Configurable base URL: can be updated dynamically in Settings or via setBaseUrl
-  static String baseUrl = "http://192.168.25.140:8000";
+  static String baseUrl = "http://192.168.18.25:8000";
 
   static void setBaseUrl(String url) {
     if (url.endsWith("/")) {
@@ -16,6 +16,14 @@ class ApiService {
   }
 
   static String get liveStreamUrl => "$baseUrl/api/video/feed";
+
+  static String getVisionWebSocketUrl({int robotId = 1, int? missionId}) {
+    final wsBase = baseUrl.startsWith("https://")
+        ? baseUrl.replaceFirst("https://", "wss://")
+        : baseUrl.replaceFirst("http://", "ws://");
+    final missionParam = missionId != null ? "&mission_id=$missionId" : "";
+    return "$wsBase/ws/vision?robot_id=$robotId$missionParam";
+  }
 
   // --- Screen 01 & 02: Fleet Selection ---
   static Future<List<Robot>> fetchRobots() async {
@@ -107,7 +115,7 @@ class ApiService {
   }
 
   // --- Screen 05: Manual Control & D-pad ---
-  static Future<bool> sendMoveCommand(int robotId, String direction, double speed) async {
+  static Future<Map<String, dynamic>?> sendMoveCommand(int robotId, String direction, double speed) async {
     try {
       final res = await http.post(
         Uri.parse("$baseUrl/api/control/move"),
@@ -118,13 +126,16 @@ class ApiService {
           "speed": speed,
         }),
       ).timeout(const Duration(seconds: 2));
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
     } catch (e) {
-      return false;
+      // Network error
     }
+    return null;
   }
 
-  static Future<bool> triggerEmergencyStop(int robotId) async {
+  static Future<Map<String, dynamic>?> triggerEmergencyStop(int robotId) async {
     try {
       final res = await http.post(
         Uri.parse("$baseUrl/api/control/emergency-stop"),
@@ -134,10 +145,13 @@ class ApiService {
           "reason": "Emergency Button Pressed",
         }),
       ).timeout(const Duration(seconds: 2));
-      return res.statusCode == 200;
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
     } catch (e) {
-      return false;
+      // Network error
     }
+    return null;
   }
 
   // --- Screen 06: Autonomous Missions Plan & Start ---

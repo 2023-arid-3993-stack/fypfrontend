@@ -21,6 +21,52 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
     _loadRobots();
   }
 
+  void _showIpDialog() {
+    final controller = TextEditingController(text: ApiService.baseUrl);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update Backend IP', style: TextStyle(fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Enter laptop Wi-Fi / Hotspot IP (or http://127.0.0.1:8000 with USB adb reverse):',
+              style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: controller,
+              decoration: InputDecoration(
+                hintText: 'http://192.168.18.25:8000',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final newUrl = controller.text.trim();
+              if (newUrl.isNotEmpty) {
+                ApiService.setBaseUrl(newUrl);
+                Navigator.pop(ctx);
+                setState(() => isLoading = true);
+                _loadRobots();
+              }
+            },
+            child: const Text('Save & Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _loadRobots() async {
     final list = await ApiService.fetchRobots();
     setState(() {
@@ -96,18 +142,34 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
                                   style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
                                 ),
                                 const SizedBox(height: 16),
-                                ElevatedButton.icon(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFF4F46E5),
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  ),
-                                  onPressed: () {
-                                    setState(() => isLoading = true);
-                                    _loadRobots();
-                                  },
-                                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                                  label: const Text('Retry Connection'),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    ElevatedButton.icon(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF4F46E5),
+                                        foregroundColor: Colors.white,
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      onPressed: () {
+                                        setState(() => isLoading = true);
+                                        _loadRobots();
+                                      },
+                                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                                      label: const Text('Retry'),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: const Color(0xFF4F46E5),
+                                        side: const BorderSide(color: Color(0xFF4F46E5)),
+                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      onPressed: _showIpDialog,
+                                      icon: const Icon(Icons.settings_ethernet_rounded, size: 18),
+                                      label: const Text('Change IP'),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
