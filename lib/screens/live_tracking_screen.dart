@@ -26,6 +26,8 @@ class LiveTrackingScreen extends StatefulWidget {
 class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   LiveMissionTelemetry? telemetry;
   LocationUpdate? liveLocation;
+  bool _notifiedStartOcr = false;
+  bool _notifiedCompleteOcr = false;
 
   @override
   void initState() {
@@ -119,32 +121,62 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
       missionId: widget.missionId,
       onGuidanceUpdated: (summary, detections, locUpdate) {
         if (mounted) {
+          LocationUpdate? parsedLoc;
+          if (locUpdate != null) {
+            parsedLoc = LocationUpdate.fromJson(locUpdate);
+          }
           setState(() {
-            if (locUpdate != null) {
-              liveLocation = LocationUpdate.fromJson(locUpdate);
+            if (parsedLoc != null) {
+              liveLocation = parsedLoc;
             }
             final missionProg = locUpdate?["mission_progress"] as Map<String, dynamic>?;
             final primary = summary["primary"];
+            final isCompleted = (parsedLoc?.missionCompleted == true) ||
+                (locUpdate?["mission_status"] == 'SUCCESS');
 
             telemetry = LiveMissionTelemetry(
               missionId: widget.missionId,
               robotId: widget.selectedRobot.robotId,
-              status: telemetry?.status ?? 'IN_PROGRESS',
+              status: isCompleted ? 'SUCCESS' : (telemetry?.status ?? 'IN_PROGRESS'),
               pickup: telemetry?.pickup ?? widget.pickupName,
               drop: telemetry?.drop ?? widget.dropName,
               totalDistanceM: missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 70,
-              distanceSoFarM: missionProg?["distance_so_far_m"] ?? telemetry?.distanceSoFarM ?? 0,
-              speedMps: (missionProg?["speed_mps"] as num?)?.toDouble() ?? telemetry?.speedMps ?? 0.6,
-              etaSeconds: missionProg?["eta_seconds"] ?? telemetry?.etaSeconds ?? 116,
+              distanceSoFarM: isCompleted
+                  ? (missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 70)
+                  : (missionProg?["distance_so_far_m"] ?? telemetry?.distanceSoFarM ?? 0),
+              speedMps: isCompleted
+                  ? 0.0
+                  : ((missionProg?["speed_mps"] as num?)?.toDouble() ?? telemetry?.speedMps ?? 0.6),
+              etaSeconds: isCompleted ? 0 : (missionProg?["eta_seconds"] ?? telemetry?.etaSeconds ?? 116),
               positionNote: liveLocation?.positionNote ?? telemetry?.positionNote ?? 'In transit',
               safetyStatus: summary["safety_status"] ?? "CLEAR",
               closestDistanceM: (summary["closest_distance_m"] as num?)?.toDouble(),
               primaryObstacleClass: primary != null ? primary["class"] : null,
               primaryConfidence: primary != null ? primary["confidence_pct"] : null,
-              recommendedAction: summary["recommended_action"] ?? "MOVE FORWARD",
+              recommendedAction: isCompleted ? "STOP" : (summary["recommended_action"] ?? "MOVE FORWARD"),
               instruction: summary["instruction"] ?? "Path is clear. Move Forward.",
             );
           });
+
+          if (parsedLoc != null) {
+            if (parsedLoc.missionCompleted && !_notifiedCompleteOcr) {
+              _notifiedCompleteOcr = true;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: const Color(0xFF15803D),
+                  content: Text('Drop OCR matched "${widget.dropName}" — Robot Stopped & Mission Completed!'),
+                ),
+              );
+            } else if (parsedLoc.missionPickupStarted && !parsedLoc.missionCompleted && !_notifiedStartOcr) {
+              _notifiedStartOcr = true;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  backgroundColor: const Color(0xFF7C3AED),
+                  content: Text('Start OCR matched "${widget.pickupName}" — Mission Started!'),
+                ),
+              );
+            }
+          }
         }
       },
     );
@@ -153,6 +185,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   Widget _buildNavigationDecisionBanner() {
     final action = telemetry?.recommendedAction ?? "MOVE FORWARD";
     final instruction = telemetry?.instruction ?? "Path is clear. Move Forward.";
+    final isMissionDone = telemetry?.status == 'SUCCESS' || liveLocation?.missionCompleted == true;
 
     Color bgColor = const Color(0xFFF0FDF4);
     Color borderColor = const Color(0xFFBBF7D0);
@@ -160,7 +193,19 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
     IconData actionIcon = Icons.arrow_upward_rounded;
     String displayLabel = "Move Forward";
 
-    if (action.contains("LEFT")) {
+    if (isMissionDone) {
+      bgColor = const Color(0xFFECFDF5);
+      borderColor = const Color(0xFF6EE7B7);
+      textColor = const Color(0xFF047857);
+      actionIcon = Icons.flag_circle_rounded;
+      displayLabel = "STOP · Mission Completed";
+    } else if (action.contains("STOP")) {
+      bgColor = const Color(0xFFFEF2F2);
+      borderColor = const Color(0xFFFECACA);
+      textColor = const Color(0xFFB91C1C);
+      actionIcon = Icons.stop_circle_rounded;
+      displayLabel = "STOP";
+    } else if (action.contains("LEFT")) {
       bgColor = const Color(0xFFFFFBEB);
       borderColor = const Color(0xFFFDE68A);
       textColor = const Color(0xFFB45309);
@@ -412,16 +457,49 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
     final etaSec = telemetry?.etaSeconds ?? 0;
     final speed = telemetry?.speedMps ?? 0.6;
     final etaStr = "${etaSec ~/ 60}:${(etaSec % 60).toString().padLeft(2, '0')}";
+    final isCompleted = telemetry?.status == 'SUCCESS' || (liveLocation?.missionCompleted == true);
+    final isPickupStarted = liveLocation?.missionPickupStarted == true;
+
+    final Color phaseBg = isCompleted
+        ? const Color(0xFFDCFCE7)
+        : (isPickupStarted ? const Color(0xFFEDE9FE) : const Color(0xFFFEF3C7));
+    final Color phaseTextColor = isCompleted
+        ? const Color(0xFF15803D)
+        : (isPickupStarted ? const Color(0xFF6D28D9) : const Color(0xFFB45309));
+    final String phaseLabel = isCompleted
+        ? 'DROP OCR MATCHED · MISSION COMPLETED'
+        : (isPickupStarted
+            ? 'START OCR VERIFIED · IN TRANSIT'
+            : 'SCAN START OCR (${widget.pickupName}) TO START');
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: isCompleted ? const Color(0xFF6EE7B7) : const Color(0xFFE2E8F0)),
       ),
       child: Column(
         children: [
+          Container(
+            width: double.infinity,
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: phaseBg,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              phaseLabel,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 8.5,
+                fontWeight: FontWeight.w800,
+                color: phaseTextColor,
+              ),
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -433,17 +511,19 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           ClipRRect(
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
-              value: progress,
+              value: isCompleted ? 1.0 : progress,
               minHeight: 6,
               backgroundColor: const Color(0xFFEEF2FF),
-              valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF4F46E5)),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                isCompleted ? const Color(0xFF10B981) : const Color(0xFF4F46E5),
+              ),
             ),
           ),
           const SizedBox(height: 10),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('DIST $distSoFar / $totalDist m', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
+              Text('DIST ${isCompleted ? totalDist : distSoFar} / $totalDist m', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
               Text('ETA $etaStr', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
               Text('${speed.toStringAsFixed(1)} m/s', style: const TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF64748B), fontWeight: FontWeight.w700)),
             ],
@@ -472,9 +552,26 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'CURRENT POSITION & LOCATION UPDATE',
-            style: TextStyle(fontFamily: 'monospace', fontSize: 8, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700, letterSpacing: 0.8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'CURRENT POSITION & LOCATION UPDATE',
+                style: TextStyle(fontFamily: 'monospace', fontSize: 8, color: Color(0xFF94A3B8), fontWeight: FontWeight.w700, letterSpacing: 0.8),
+              ),
+              if (liveLocation?.ocrMatched == true)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF7C3AED),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: const Text(
+                    'OCR VERIFIED',
+                    style: TextStyle(fontFamily: 'monospace', fontSize: 8, fontWeight: FontWeight.w800, color: Colors.white),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(

@@ -213,6 +213,12 @@ class LocationUpdate {
   final double distanceTraveledM;
   final String lastAction;
   final String positionNote;
+  final bool ocrMatched;
+  final String? ocrDetectedText;
+  final String? missionStatus;
+  final bool missionPickupStarted;
+  final bool missionCompleted;
+  final String? ocrMissionEvent;
 
   LocationUpdate({
     required this.robotId,
@@ -224,6 +230,12 @@ class LocationUpdate {
     required this.distanceTraveledM,
     required this.lastAction,
     required this.positionNote,
+    this.ocrMatched = false,
+    this.ocrDetectedText,
+    this.missionStatus,
+    this.missionPickupStarted = false,
+    this.missionCompleted = false,
+    this.ocrMissionEvent,
   });
 
   factory LocationUpdate.fromJson(Map<String, dynamic> json) {
@@ -237,6 +249,12 @@ class LocationUpdate {
       distanceTraveledM: (json['distance_traveled_m'] as num?)?.toDouble() ?? 0.0,
       lastAction: json['last_action'] ?? 'MOVE FORWARD',
       positionNote: json['position_note'] ?? 'Ready',
+      ocrMatched: json['ocr_matched'] ?? false,
+      ocrDetectedText: json['ocr_detected_text'],
+      missionStatus: json['mission_status'],
+      missionPickupStarted: json['mission_pickup_started'] ?? false,
+      missionCompleted: json['mission_completed'] ?? false,
+      ocrMissionEvent: json['ocr_mission_event'],
     );
   }
 }

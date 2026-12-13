@@ -5,7 +5,7 @@ import '../models/models.dart';
 
 class ApiService {
   // Configurable base URL: can be updated dynamically in Settings or via setBaseUrl
-  static String baseUrl = "http://192.168.18.25:8000";
+  static String baseUrl = "http://192.168.31.140:8000";
 
   static void setBaseUrl(String url) {
     if (url.endsWith("/")) {

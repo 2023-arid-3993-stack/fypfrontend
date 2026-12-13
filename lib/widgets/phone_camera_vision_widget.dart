@@ -50,6 +50,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 
   List<dynamic> _detections = [];
   Map<String, dynamic>? _latestSummary;
+  Map<String, dynamic>? _ocrResult;
   Map<String, dynamic>? _locationUpdate;
 
   @override
@@ -156,6 +157,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
         if (result["type"] == "vision_result") {
           final detections = result["detections"] as List<dynamic>? ?? [];
           final summary = result["summary"] as Map<String, dynamic>? ?? {};
+          final ocrResult = result["ocr_result"] as Map<String, dynamic>?;
           final locUpdate = result["location_update"] as Map<String, dynamic>?;
           final fw = (result["frame_width"] as num?)?.toDouble();
           final fh = (result["frame_height"] as num?)?.toDouble();
@@ -163,6 +165,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
           setState(() {
             _detections = detections;
             _latestSummary = summary;
+            _ocrResult = ocrResult;
             _locationUpdate = locUpdate;
             if (fw != null && fw > 0) _frameWidth = fw;
             if (fh != null && fh > 0) _frameHeight = fh;
@@ -491,76 +494,113 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                 bottom: 8,
                 left: 10,
                 right: 10,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.82),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isClear ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
+                child: Builder(builder: (context) {
+                  final bool isStop = action.contains("STOP");
+                  final Color hudColor = isStop
+                      ? const Color(0xFFEF4444)
+                      : (isClear ? const Color(0xFF22C55E) : const Color(0xFFF59E0B));
+                  final IconData hudIcon = isStop
+                      ? Icons.stop_circle_rounded
+                      : (isClear
+                          ? Icons.navigation_rounded
+                          : (action.contains("LEFT")
+                              ? Icons.turn_left_rounded
+                              : (action.contains("RIGHT") ? Icons.turn_right_rounded : Icons.warning_amber_rounded)));
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.82),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: hudColor),
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        isClear
-                            ? Icons.navigation_rounded
-                            : (action.contains("LEFT")
-                                ? Icons.turn_left_rounded
-                                : (action.contains("RIGHT") ? Icons.turn_right_rounded : Icons.warning_amber_rounded)),
-                        color: isClear ? const Color(0xFF22C55E) : const Color(0xFFF59E0B),
-                        size: 16,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              _latestSummary!["instruction"] ?? "Scanning corridor...",
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (_locationUpdate != null)
+                    child: Row(
+                      children: [
+                        Icon(hudIcon, color: hudColor, size: 16),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               Text(
-                                '${_locationUpdate!["location_name"]} · (${_locationUpdate!["x"]}m, ${_locationUpdate!["y"]}m)',
+                                _latestSummary!["instruction"] ?? "Scanning corridor...",
                                 style: const TextStyle(
-                                  fontFamily: 'monospace',
-                                  color: Color(0xFF93C5FD),
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                          ],
-                        ),
-                      ),
-                      if (_detections.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            borderRadius: BorderRadius.circular(4),
+                              if (_locationUpdate != null)
+                                Text(
+                                  '${_locationUpdate!["location_name"]} · (${_locationUpdate!["x"]}m, ${_locationUpdate!["y"]}m)',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    color: Color(0xFF93C5FD),
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
                           ),
-                          child: Text(
-                            '${_detections.length} DETECTED',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.w900,
+                        ),
+                        if (_locationUpdate?["mission_completed"] == true)
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              'COMPLETED',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                ),
+                        if (_ocrResult != null && _ocrResult!["matched"] == true)
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF7C3AED),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'OCR: ${_ocrResult!["matched_location_name"]}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        if (_detections.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '${_detections.length} DETECTED',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
               ),
           ],
         ),
@@ -590,14 +630,17 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
       fit: StackFit.expand,
       children: [
         CameraPreview(_cameraController!),
-        if (_detections.isNotEmpty)
-          CustomPaint(
-            painter: YoloBoundingBoxPainter(
-              detections: _detections,
-              frameWidth: _frameWidth,
-              frameHeight: _frameHeight,
-            ),
+        CustomPaint(
+          painter: YoloBoundingBoxPainter(
+            detections: _detections,
+            ocrResult: _ocrResult,
+            safeArea: _latestSummary?["safe_area"] as Map<String, dynamic>?,
+            recommendedAction: _latestSummary?["recommended_action"] as String? ?? "MOVE FORWARD",
+            missionCompleted: _locationUpdate?["mission_completed"] == true,
+            frameWidth: _frameWidth,
+            frameHeight: _frameHeight,
           ),
+        ),
       ],
     );
   }
@@ -610,24 +653,130 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
   }
 }
 
-/// Paints YOLOv8 detection boxes and distance tags directly on top of the CameraPreview
+/// Paints the visible Safe Area Bounding Box, YOLOv8 obstacle boxes, and OCR location boxes directly over CameraPreview
 class YoloBoundingBoxPainter extends CustomPainter {
   final List<dynamic> detections;
+  final Map<String, dynamic>? ocrResult;
+  final Map<String, dynamic>? safeArea;
+  final String recommendedAction;
+  final bool missionCompleted;
   final double frameWidth;
   final double frameHeight;
 
   YoloBoundingBoxPainter({
     required this.detections,
+    this.ocrResult,
+    this.safeArea,
+    this.recommendedAction = 'MOVE FORWARD',
+    this.missionCompleted = false,
     this.frameWidth = 480.0,
     this.frameHeight = 640.0,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (detections.isEmpty) return;
-
     final double scaleX = size.width / frameWidth;
     final double scaleY = size.height / frameHeight;
+
+    // 0. Always draw visible Safe Area Bounding Box inside the camera view
+    final norm = (safeArea?['norm_bbox'] as List<dynamic>?) ?? const [0.25, 0.22, 0.75, 0.90];
+    final double sx1 = (norm[0] as num).toDouble() * size.width;
+    final double sy1 = (norm[1] as num).toDouble() * size.height;
+    final double sx2 = (norm[2] as num).toDouble() * size.width;
+    final double sy2 = (norm[3] as num).toDouble() * size.height;
+    final Rect safeRect = Rect.fromLTRB(sx1, sy1, sx2, sy2);
+
+    final bool safeViolated = safeArea?['violated'] == true;
+    final bool isStopped = recommendedAction.contains('STOP');
+
+    Color safeColor = const Color(0xFF22C55E);
+    String safeTag = 'SAFE AREA · CLEAR';
+    if (missionCompleted) {
+      safeColor = const Color(0xFF10B981);
+      safeTag = 'ARRIVED · MISSION COMPLETE';
+    } else if (isStopped) {
+      safeColor = const Color(0xFFEF4444);
+      safeTag = 'SAFE AREA · BLOCKED (STOP)';
+    } else if (safeViolated) {
+      safeColor = const Color(0xFFF59E0B);
+      safeTag = 'SAFE AREA · $recommendedAction';
+    }
+
+    canvas.drawRect(
+      safeRect,
+      Paint()
+        ..color = safeColor.withValues(alpha: safeViolated || isStopped ? 0.14 : 0.06)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawRect(
+      safeRect,
+      Paint()
+        ..color = safeColor.withValues(alpha: 0.85)
+        ..strokeWidth = 2.0
+        ..style = PaintingStyle.stroke,
+    );
+
+    // Crisp corner brackets on the Safe Area box
+    const double corner = 12.0;
+    final bracketPaint = Paint()
+      ..color = safeColor
+      ..strokeWidth = 3.5
+      ..style = PaintingStyle.stroke;
+    // Top-left
+    canvas.drawLine(Offset(sx1, sy1), Offset(sx1 + corner, sy1), bracketPaint);
+    canvas.drawLine(Offset(sx1, sy1), Offset(sx1, sy1 + corner), bracketPaint);
+    // Top-right
+    canvas.drawLine(Offset(sx2, sy1), Offset(sx2 - corner, sy1), bracketPaint);
+    canvas.drawLine(Offset(sx2, sy1), Offset(sx2, sy1 + corner), bracketPaint);
+    // Bottom-left
+    canvas.drawLine(Offset(sx1, sy2), Offset(sx1 + corner, sy2), bracketPaint);
+    canvas.drawLine(Offset(sx1, sy2), Offset(sx1, sy2 - corner), bracketPaint);
+    // Bottom-right
+    canvas.drawLine(Offset(sx2, sy2), Offset(sx2 - corner, sy2), bracketPaint);
+    canvas.drawLine(Offset(sx2, sy2), Offset(sx2, sy2 - corner), bracketPaint);
+
+    final safeSpan = TextSpan(
+      text: safeTag,
+      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+    );
+    final safePainter = TextPainter(text: safeSpan, textDirection: TextDirection.ltr)..layout();
+    final safeTagRect = Rect.fromLTWH(sx1 + 4, (sy1 - 16).clamp(0, size.height), safePainter.width + 8, 14);
+    canvas.drawRRect(RRect.fromRectAndRadius(safeTagRect, const Radius.circular(3)), Paint()..color = safeColor);
+    safePainter.paint(canvas, Offset(sx1 + 8, (sy1 - 15).clamp(0, size.height)));
+
+    // 1. Paint OCR sign box (Violet when matched to DB, Indigo otherwise)
+    if (ocrResult != null && ocrResult!['bbox'] != null) {
+      final obbox = ocrResult!['bbox'] as List<dynamic>;
+      if (obbox.length >= 4) {
+        final double oLeft = (obbox[0] as num).toDouble() * scaleX;
+        final double oTop = (obbox[1] as num).toDouble() * scaleY;
+        final double oRight = (obbox[2] as num).toDouble() * scaleX;
+        final double oBottom = (obbox[3] as num).toDouble() * scaleY;
+        final bool isMatched = ocrResult!['matched'] == true;
+        final Color ocrColor = isMatched ? const Color(0xFF7C3AED) : const Color(0xFF6366F1);
+
+        final ocrPaint = Paint()
+          ..color = ocrColor
+          ..strokeWidth = 2.5
+          ..style = PaintingStyle.stroke;
+
+        canvas.drawRect(Rect.fromLTRB(oLeft, oTop, oRight, oBottom), ocrPaint);
+
+        final String ocrLabel = isMatched
+            ? 'OCR DB: ${ocrResult!['matched_location_name']} (${ocrResult!['confidence_pct']}%)'
+            : 'OCR: ${ocrResult!['detected_text']}';
+        final oSpan = TextSpan(
+          text: ocrLabel,
+          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
+        );
+        final oPainter = TextPainter(text: oSpan, textDirection: TextDirection.ltr)..layout();
+        final oBgRect = Rect.fromLTWH(oLeft, (oTop - 18).clamp(0, size.height), oPainter.width + 8, 16);
+        canvas.drawRect(oBgRect, Paint()..color = ocrColor);
+        oPainter.paint(canvas, Offset(oLeft + 4, (oTop - 16).clamp(0, size.height)));
+      }
+    }
+
+    if (detections.isEmpty) return;
 
     for (var det in detections) {
       final bbox = det['bbox'] as List<dynamic>?;
@@ -642,11 +791,12 @@ class YoloBoundingBoxPainter extends CustomPainter {
       final String cls = (det['class'] as String? ?? 'object').toUpperCase();
       final int conf = (det['confidence_pct'] as num?)?.toInt() ?? 90;
       final String zone = det['zone'] as String? ?? 'CENTER';
+      final bool inSafe = det['in_safe_area'] == true;
 
       Color boxColor = const Color(0xFF22C55E); // Green
       if (dist < 1.8) {
         boxColor = const Color(0xFFEF4444); // Red
-      } else if (dist < 3.0) {
+      } else if (inSafe || dist < 3.0) {
         boxColor = const Color(0xFFF59E0B); // Amber
       }
 
@@ -663,7 +813,7 @@ class YoloBoundingBoxPainter extends CustomPainter {
       canvas.drawLine(Offset(cx - 8, cy), Offset(cx + 8, cy), paint);
       canvas.drawLine(Offset(cx, cy - 8), Offset(cx, cy + 8), paint);
 
-      final label = '$cls $conf% | ${dist.toStringAsFixed(1)}m [$zone]';
+      final label = '$cls $conf% | ${dist.toStringAsFixed(1)}m [$zone]${inSafe ? ' *SAFE' : ''}';
       final textSpan = TextSpan(
         text: label,
         style: const TextStyle(

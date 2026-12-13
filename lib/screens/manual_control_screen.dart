@@ -187,17 +187,23 @@ class _ManualControlScreenState extends State<ManualControlScreen> {
             ),
             const SizedBox(height: 6),
 
-            // Live Location Update Banner (based on movement & decisions)
+            // Live Location Update Banner (based on movement, decisions & OCR DB match)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: (liveLocation?.ocrMatched == true) ? const Color(0xFFF5F3FF) : Colors.white,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                border: Border.all(
+                  color: (liveLocation?.ocrMatched == true) ? const Color(0xFFC4B5FD) : const Color(0xFFE2E8F0),
+                ),
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.my_location_rounded, size: 15, color: Color(0xFF4F46E5)),
+                  Icon(
+                    (liveLocation?.ocrMatched == true) ? Icons.document_scanner_rounded : Icons.my_location_rounded,
+                    size: 15,
+                    color: (liveLocation?.ocrMatched == true) ? const Color(0xFF7C3AED) : const Color(0xFF4F46E5),
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -209,6 +215,19 @@ class _ManualControlScreenState extends State<ManualControlScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (liveLocation?.ocrMatched == true)
+                    Container(
+                      margin: const EdgeInsets.only(right: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF7C3AED),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        'OCR DB',
+                        style: TextStyle(fontFamily: 'monospace', fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white),
+                      ),
+                    ),
                   Text(
                     liveLocation != null ? '${liveLocation!.distanceTraveledM}m' : '0.0m',
                     style: const TextStyle(fontFamily: 'monospace', fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
@@ -402,7 +421,13 @@ class _ManualControlScreenState extends State<ManualControlScreen> {
     IconData actionIcon = Icons.arrow_upward_rounded;
     String displayLabel = "Move Forward";
 
-    if (action.contains("LEFT")) {
+    if (action.contains("STOP")) {
+      bgColor = const Color(0xFFFEF2F2);
+      borderColor = const Color(0xFFFECACA);
+      textColor = const Color(0xFFB91C1C);
+      actionIcon = Icons.stop_circle_rounded;
+      displayLabel = "STOP";
+    } else if (action.contains("LEFT")) {
       bgColor = const Color(0xFFFFFBEB);
       borderColor = const Color(0xFFFDE68A);
       textColor = const Color(0xFFB45309);
