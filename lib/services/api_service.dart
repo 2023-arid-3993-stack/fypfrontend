@@ -223,6 +223,18 @@ class ApiService {
     };
   }
 
+  static Future<Map<String, dynamic>?> fetchMissionDetails(int missionId) async {
+    try {
+      final res = await http.get(Uri.parse("$baseUrl/api/missions/$missionId/details")).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        return jsonDecode(res.body);
+      }
+    } catch (e) {
+      // Network error
+    }
+    return null;
+  }
+
   // --- Screen 09: Settings ---
   static Future<bool> updateRobotSettings(int robotId, Map<String, dynamic> settings) async {
     try {

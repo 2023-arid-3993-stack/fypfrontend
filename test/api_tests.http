@@ -1,1 +1,58 @@
 GET http://192.168.31.140:8000/api/robots
+
+  
+POST http://192.168.31.140:8000/api/robots/{robot_id}/connect
+
+  
+POST http://192.168.31.140:8000/api/robots/2/release
+
+  
+GET http://192.168.31.140:8000/api/robots/{robot_id}
+
+  
+PUT http://192.168.31.140:8000/api/robots/{robot_id}/settings
+
+  
+GET http://192.168.31.140:8000/api/robots/{robot_id}/location
+
+  
+GET http://192.168.31.140:8000/api/locations
+
+  
+GET http://192.168.31.140:8000/api/locations/{location_id}
+
+  
+POST http://192.168.31.140:8000/api/locations/add
+
+  
+POST http://192.168.31.140:8000/api/missions/plan
+
+  
+POST http://192.168.31.140:8000/api/missions/start
+
+  
+GET http://192.168.31.140:8000/api/missions/{mission_id}/live
+
+  
+POST http://192.168.31.140:8000/api/missions/{mission_id}/complete
+
+  
+GET http://192.168.31.140:8000/api/missions/history
+
+  
+GET http://192.168.31.140:8000/api/missions/{mission_id}/details
+
+  
+WS ws://192.168.31.140:8000/ws/vision?robot_id={robot_id}&mission_id={mission_id}
+
+  
+POST http://192.168.31.140:8000/api/video/upload-frame
+
+  
+GET http://192.168.31.140:8000/api/video/feed
+
+  
+GET http://192.168.31.140:8000/api/detections/latest
+
+  
+POST http://192.168.31.140:8000/api/video/config

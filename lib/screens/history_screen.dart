@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import 'mission_detail_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({Key? key}) : super(key: key);
@@ -174,83 +175,133 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Widget _buildMissionCard(Map<String, dynamic> m) {
     final isSuccess = m['status'] == 'SUCCESS';
+    final int trackCount = (m['track_count'] as num?)?.toInt() ?? 0;
+    final int detCount = (m['detection_count'] as num?)?.toInt() ?? 0;
+    final int sessionCount = (m['session_count'] as num?)?.toInt() ?? 0;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 8, offset: const Offset(0, 3)),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  isSuccess ? Icons.check_rounded : Icons.close_rounded,
-                  color: isSuccess ? const Color(0xFF16A34A) : const Color(0xFF64748B),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${m['pickup']} → ${m['drop']}',
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${m['time_ago']} · ${m['distance_m']} m · ${m['duration']} · ${m['note']}',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF94A3B8)),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  m['status'],
-                  style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w800,
-                    color: isSuccess ? const Color(0xFF15803D) : const Color(0xFF64748B),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: isSuccess ? 1.0 : 0.45,
-              minHeight: 4,
-              backgroundColor: const Color(0xFFF1F5F9),
-              valueColor: AlwaysStoppedAnimation<Color>(
-                isSuccess ? const Color(0xFF22C55E) : const Color(0xFF94A3B8),
-              ),
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MissionDetailScreen(
+              missionId: (m['mission_id'] as num).toInt(),
+              pickup: (m['pickup'] ?? 'Pickup').toString(),
+              drop: (m['drop'] ?? 'Drop').toString(),
+              status: (m['status'] ?? 'IN_PROGRESS').toString(),
             ),
           ),
-        ],
+        );
+      },
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 8, offset: const Offset(0, 3)),
+          ],
+        ),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    isSuccess ? Icons.check_rounded : Icons.close_rounded,
+                    color: isSuccess ? const Color(0xFF16A34A) : const Color(0xFF64748B),
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${m['pickup']} → ${m['drop']}',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${m['time_ago']} · ${m['distance_m']} m · ${m['duration']} · ${m['note']}',
+                        style: const TextStyle(fontFamily: 'monospace', fontSize: 8.5, color: Color(0xFF94A3B8)),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    m['status'],
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w800,
+                      color: isSuccess ? const Color(0xFF15803D) : const Color(0xFF64748B),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right_rounded, color: Color(0xFF94A3B8), size: 20),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                _countPill('SESSIONS $sessionCount'),
+                const SizedBox(width: 6),
+                _countPill('TRACKS $trackCount'),
+                const SizedBox(width: 6),
+                _countPill('DETECTIONS $detCount', isIndigo: true),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: isSuccess ? 1.0 : 0.45,
+                minHeight: 4,
+                backgroundColor: const Color(0xFFF1F5F9),
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  isSuccess ? const Color(0xFF22C55E) : const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _countPill(String label, {bool isIndigo = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: isIndigo ? const Color(0xFFEEF2FF) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: isIndigo ? const Color(0xFFC7D2FE) : const Color(0xFFE2E8F0)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'monospace',
+          fontSize: 8,
+          fontWeight: FontWeight.w700,
+          color: isIndigo ? const Color(0xFF4F46E5) : const Color(0xFF64748B),
+        ),
       ),
     );
   }
