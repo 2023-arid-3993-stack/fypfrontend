@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
-import '../widgets/mjpeg_viewer.dart';
 import 'pickup_location_screen.dart';
 import 'drop_location_screen.dart';
 import 'live_tracking_screen.dart';
@@ -11,10 +10,10 @@ class AutonomousSetupScreen extends StatefulWidget {
   final Function(int) onTabChanged;
 
   const AutonomousSetupScreen({
-    Key? key,
+    super.key,
     required this.selectedRobot,
     required this.onTabChanged,
-  }) : super(key: key);
+  });
 
   @override
   State<AutonomousSetupScreen> createState() => _AutonomousSetupScreenState();
@@ -92,17 +91,17 @@ class _AutonomousSetupScreenState extends State<AutonomousSetupScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.chevron_left_rounded, color: Color(0xFF0F172A), size: 30),
-          onPressed: () => Navigator.pop(context),
+          onPressed: () => widget.onTabChanged(0),
         ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Robot Control',
+              'Autonomous Mission',
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: -0.4),
             ),
             Text(
-              '${widget.selectedRobot.name} · Autonomous Setup',
+              '${widget.selectedRobot.name} · 2.0m Safe Zone & OCR',
               style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
             ),
           ],
@@ -114,12 +113,12 @@ class _AutonomousSetupScreenState extends State<AutonomousSetupScreen> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
+                  color: const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
-                  '● LIVE',
-                  style: TextStyle(fontFamily: 'monospace', fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF15803D)),
+                  '● STANDBY',
+                  style: TextStyle(fontFamily: 'monospace', fontSize: 9.5, fontWeight: FontWeight.w700, color: Color(0xFF64748B)),
                 ),
               ),
             ),
@@ -130,82 +129,46 @@ class _AutonomousSetupScreenState extends State<AutonomousSetupScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 18.0, vertical: 6.0),
         child: Column(
           children: [
-            // Live Video Feed Container
+            // Camera Standby Card (camera & detection stay OFF until Start Mission is pressed)
             Container(
               width: double.infinity,
-              height: 190,
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
               decoration: BoxDecoration(
                 color: const Color(0xFF0F172A),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFCBD5E1)),
+                border: Border.all(color: const Color(0xFF334155)),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: MjpegViewer(
-                  streamUrl: ApiService.liveStreamUrl,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-
-            // Detected banner
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: const Row(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('● DETECTED: ', style: TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFFEF4444), fontWeight: FontWeight.w700)),
-                  Text('Person ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-                  Text('94%', style: TextStyle(fontFamily: 'monospace', fontSize: 9, color: Color(0xFF15803D), fontWeight: FontWeight.w700)),
-                  Spacer(),
-                  Text('2.4 m', style: TextStyle(fontFamily: 'monospace', fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFFEF4444))),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Segmented mode switch: Manual | Auto (Auto active)
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE2E8F0),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => Navigator.pop(context),
-                      child: const Center(
-                        child: Text(
-                          'Manual',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF94A3B8)),
-                        ),
-                      ),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFF334155)),
+                    ),
+                    child: const Icon(Icons.videocam_off_rounded, color: Color(0xFF94A3B8), size: 28),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'CAMERA & DETECTION STANDBY',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: 0.8,
                     ),
                   ),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(9),
-                        boxShadow: [
-                          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 4),
-                        ],
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'Auto',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
-                        ),
-                      ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Select Pickup & Drop locations below and press Start Mission to turn on the camera, 2.0m Safe Area detection, and OCR tracking.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFF94A3B8),
+                      height: 1.4,
                     ),
                   ),
                 ],

@@ -108,7 +108,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               if (newUrl.isNotEmpty) {
                 ApiService.setBaseUrl(newUrl);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Connected URL updated to: $newUrl')),
+                  SnackBar(content: Text('Server URL updated: $newUrl')),
                 );
               }
               Navigator.pop(ctx);

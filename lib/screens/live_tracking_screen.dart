@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
@@ -26,13 +27,65 @@ class LiveTrackingScreen extends StatefulWidget {
 class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   LiveMissionTelemetry? telemetry;
   LocationUpdate? liveLocation;
-  bool _notifiedStartOcr = false;
   bool _notifiedCompleteOcr = false;
+  bool _navigatedAfterComplete = false;
+  Timer? _redirectTimer;
 
   @override
   void initState() {
     super.initState();
     _fetchInitialMissionState();
+  }
+
+  @override
+  void dispose() {
+    _redirectTimer?.cancel();
+    super.dispose();
+  }
+
+  void _returnToLocationSelection() {
+    if (_navigatedAfterComplete || !mounted) return;
+    _navigatedAfterComplete = true;
+    _redirectTimer?.cancel();
+    Navigator.popUntil(context, (r) => r.isFirst);
+    widget.onTabChanged(1);
+  }
+
+  void _showMissionCompletedDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 26),
+            SizedBox(width: 10),
+            Text(
+              'Mission Completed',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF0F172A)),
+            ),
+          ],
+        ),
+        content: Text(
+          'Arrived at ${widget.dropName}. Returning to location selection to start a new mission.',
+          style: const TextStyle(fontSize: 13.5, color: Color(0xFF475569), height: 1.4),
+        ),
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF15803D),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: _returnToLocationSelection,
+            child: const Text('New Mission', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    _redirectTimer = Timer(const Duration(seconds: 3), _returnToLocationSelection);
   }
 
   Future<void> _fetchInitialMissionState() async {
@@ -158,24 +211,13 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
             );
           });
 
-          if (parsedLoc != null) {
-            if (parsedLoc.missionCompleted && !_notifiedCompleteOcr) {
-              _notifiedCompleteOcr = true;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  backgroundColor: const Color(0xFF15803D),
-                  content: Text('Drop OCR matched "${widget.dropName}" — Robot Stopped & Mission Completed!'),
-                ),
-              );
-            } else if (parsedLoc.missionPickupStarted && !parsedLoc.missionCompleted && !_notifiedStartOcr) {
-              _notifiedStartOcr = true;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  backgroundColor: const Color(0xFF7C3AED),
-                  content: Text('Start OCR matched "${widget.pickupName}" — Mission Started!'),
-                ),
-              );
-            }
+          if (parsedLoc != null && parsedLoc.missionCompleted && !_notifiedCompleteOcr) {
+            _notifiedCompleteOcr = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                _showMissionCompletedDialog();
+              }
+            });
           }
         }
       },
@@ -467,10 +509,10 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
         ? const Color(0xFF15803D)
         : (isPickupStarted ? const Color(0xFF6D28D9) : const Color(0xFFB45309));
     final String phaseLabel = isCompleted
-        ? 'DROP OCR MATCHED · MISSION COMPLETED'
+        ? 'COMPLETED · ARRIVED AT ${widget.dropName.toUpperCase()}'
         : (isPickupStarted
-            ? 'START OCR VERIFIED · IN TRANSIT'
-            : 'SCAN START OCR (${widget.pickupName}) TO START');
+            ? 'IN TRANSIT · ${widget.pickupName.toUpperCase()} -> ${widget.dropName.toUpperCase()}'
+            : 'AWAITING START · ${widget.pickupName.toUpperCase()}');
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -540,6 +582,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
         : 'Real-time WebSocket tracking active';
     final safety = telemetry?.safetyStatus ?? "CLEAR";
     final isClear = safety == "CLEAR";
+    final isCompleted = telemetry?.status == 'SUCCESS' || (liveLocation?.missionCompleted == true);
 
     return Container(
       width: double.infinity,
@@ -584,50 +627,38 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
             style: TextStyle(fontSize: 10.5, color: isClear ? const Color(0xFF15803D) : const Color(0xFFD97706), fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.check_circle_rounded, color: Color(0xFF15803D), size: 16),
-                  label: const Text('Complete Mission', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFBBF7D0)),
-                    backgroundColor: const Color(0xFFF0FDF4),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          SizedBox(
+            width: double.infinity,
+            child: isCompleted
+                ? OutlinedButton.icon(
+                    icon: const Icon(Icons.add_location_alt_rounded, color: Color(0xFF15803D), size: 16),
+                    label: const Text('New Mission', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF15803D))),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFFBBF7D0)),
+                      backgroundColor: const Color(0xFFF0FDF4),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: _returnToLocationSelection,
+                  )
+                : OutlinedButton.icon(
+                    icon: const Icon(Icons.stop_circle_rounded, color: Color(0xFFEF4444), size: 16),
+                    label: const Text('Abort Mission', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFFEF4444))),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: Color(0xFFFECACA)),
+                      backgroundColor: const Color(0xFFFEF2F2),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: () async {
+                      await ApiService.completeMission(widget.missionId, status: "STOPPED");
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Mission aborted.')),
+                        );
+                        Navigator.popUntil(context, (r) => r.isFirst);
+                        widget.onTabChanged(0);
+                      }
+                    },
                   ),
-                  onPressed: () async {
-                    await ApiService.completeMission(widget.missionId, status: "SUCCESS");
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Mission Completed Successfully! Logged in Database.')),
-                      );
-                      Navigator.pop(context);
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  icon: const Icon(Icons.stop_circle_rounded, color: Color(0xFFEF4444), size: 16),
-                  label: const Text('Abort Mission', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFEF4444))),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: Color(0xFFFECACA)),
-                    backgroundColor: const Color(0xFFFEF2F2),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                  onPressed: () async {
-                    await ApiService.completeMission(widget.missionId, status: "STOPPED");
-                    if (mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Mission Aborted. Recorded in History.')),
-                      );
-                      Navigator.pop(context);
-                    }
-                  },
-                ),
-              ),
-            ],
           ),
         ],
       ),

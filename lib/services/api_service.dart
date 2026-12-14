@@ -39,6 +39,23 @@ class ApiService {
     return [];
   }
 
+  static Future<Robot?> connectRobot(int robotId) async {
+    try {
+      final res = await http.post(
+        Uri.parse("$baseUrl/api/robots/$robotId/connect"),
+      ).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        if (data['robot'] != null) {
+          return Robot.fromJson(data['robot']);
+        }
+      }
+    } catch (e) {
+      // Connection failed
+    }
+    return null;
+  }
+
   static Future<bool> releaseRobot(int robotId) async {
     try {
       final res = await http.post(
@@ -112,46 +129,6 @@ class ApiService {
     } catch (e) {
       return false;
     }
-  }
-
-  // --- Screen 05: Manual Control & D-pad ---
-  static Future<Map<String, dynamic>?> sendMoveCommand(int robotId, String direction, double speed) async {
-    try {
-      final res = await http.post(
-        Uri.parse("$baseUrl/api/control/move"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "robot_id": robotId,
-          "direction": direction,
-          "speed": speed,
-        }),
-      ).timeout(const Duration(seconds: 2));
-      if (res.statusCode == 200) {
-        return jsonDecode(res.body);
-      }
-    } catch (e) {
-      // Network error
-    }
-    return null;
-  }
-
-  static Future<Map<String, dynamic>?> triggerEmergencyStop(int robotId) async {
-    try {
-      final res = await http.post(
-        Uri.parse("$baseUrl/api/control/emergency-stop"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({
-          "robot_id": robotId,
-          "reason": "Emergency Button Pressed",
-        }),
-      ).timeout(const Duration(seconds: 2));
-      if (res.statusCode == 200) {
-        return jsonDecode(res.body);
-      }
-    } catch (e) {
-      // Network error
-    }
-    return null;
   }
 
   // --- Screen 06: Autonomous Missions Plan & Start ---

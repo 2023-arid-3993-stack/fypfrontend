@@ -44,7 +44,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 
   String _cameraStatus = "Initializing camera...";
   String? _networkError;
-  int _successFrames = 0;
+  bool _missionFinished = false;
   double _frameWidth = 480.0;
   double _frameHeight = 640.0;
 
@@ -162,6 +162,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
           final fw = (result["frame_width"] as num?)?.toDouble();
           final fh = (result["frame_height"] as num?)?.toDouble();
 
+          final bool missionDone = locUpdate?["mission_completed"] == true;
           setState(() {
             _detections = detections;
             _latestSummary = summary;
@@ -170,10 +171,17 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
             if (fw != null && fw > 0) _frameWidth = fw;
             if (fh != null && fh > 0) _frameHeight = fh;
             _networkError = null;
-            _successFrames++;
+            if (missionDone) {
+              _missionFinished = true;
+            }
           });
 
           widget.onGuidanceUpdated?.call(summary, detections, locUpdate);
+
+          if (missionDone) {
+            _closeWebSocket();
+            return;
+          }
         }
       }
     } catch (e) {
@@ -182,7 +190,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
 
     // Immediately capture and send the next frame for smooth real-time streaming
     Future.delayed(const Duration(milliseconds: 35), () {
-      if (!_disposed && _wsConnected && _usePhoneCamera) {
+      if (!_disposed && !_missionFinished && _wsConnected && _usePhoneCamera) {
         _sendNextFrame();
       }
     });
@@ -382,8 +390,10 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                         const SizedBox(width: 6),
                         Text(
                           _usePhoneCamera
-                              ? (_wsConnected ? 'WS STREAM ($_successFrames)' : 'WS RECONNECTING')
-                              : 'ROBOT MJPEG STREAM',
+                              ? (_missionFinished
+                                  ? 'COMPLETED'
+                                  : (_wsConnected ? 'LIVE STREAM' : 'RECONNECTING'))
+                              : 'ROBOT FEED',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 10,
@@ -478,7 +488,7 @@ class _PhoneCameraVisionWidgetState extends State<PhoneCameraVisionWidget> {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            '$_networkError\nTap here to verify/change backend IP address.',
+                            '$_networkError · Tap to update server IP.',
                             style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
                           ),
                         ),
@@ -690,16 +700,16 @@ class YoloBoundingBoxPainter extends CustomPainter {
     final bool isStopped = recommendedAction.contains('STOP');
 
     Color safeColor = const Color(0xFF22C55E);
-    String safeTag = 'SAFE AREA · CLEAR';
+    String safeTag = 'SAFE ZONE · CLEAR';
     if (missionCompleted) {
       safeColor = const Color(0xFF10B981);
-      safeTag = 'ARRIVED · MISSION COMPLETE';
+      safeTag = 'ARRIVED · MISSION COMPLETED';
     } else if (isStopped) {
       safeColor = const Color(0xFFEF4444);
-      safeTag = 'SAFE AREA · BLOCKED (STOP)';
+      safeTag = 'SAFE ZONE · STOP';
     } else if (safeViolated) {
       safeColor = const Color(0xFFF59E0B);
-      safeTag = 'SAFE AREA · $recommendedAction';
+      safeTag = 'SAFE ZONE · $recommendedAction';
     }
 
     canvas.drawRect(
@@ -763,7 +773,7 @@ class YoloBoundingBoxPainter extends CustomPainter {
         canvas.drawRect(Rect.fromLTRB(oLeft, oTop, oRight, oBottom), ocrPaint);
 
         final String ocrLabel = isMatched
-            ? 'OCR DB: ${ocrResult!['matched_location_name']} (${ocrResult!['confidence_pct']}%)'
+            ? 'OCR: ${ocrResult!['matched_location_name']}'
             : 'OCR: ${ocrResult!['detected_text']}';
         final oSpan = TextSpan(
           text: ocrLabel,
@@ -787,16 +797,14 @@ class YoloBoundingBoxPainter extends CustomPainter {
       final double right = (bbox[2] as num).toDouble() * scaleX;
       final double bottom = (bbox[3] as num).toDouble() * scaleY;
 
-      final double dist = (det['distance_m'] as num?)?.toDouble() ?? 2.5;
+      final double dist = (det['distance_m'] as num?)?.toDouble() ?? 2.0;
       final String cls = (det['class'] as String? ?? 'object').toUpperCase();
-      final int conf = (det['confidence_pct'] as num?)?.toInt() ?? 90;
-      final String zone = det['zone'] as String? ?? 'CENTER';
       final bool inSafe = det['in_safe_area'] == true;
 
       Color boxColor = const Color(0xFF22C55E); // Green
-      if (dist < 1.8) {
+      if (dist <= 1.2) {
         boxColor = const Color(0xFFEF4444); // Red
-      } else if (inSafe || dist < 3.0) {
+      } else if (inSafe || dist <= 2.0) {
         boxColor = const Color(0xFFF59E0B); // Amber
       }
 
@@ -813,7 +821,7 @@ class YoloBoundingBoxPainter extends CustomPainter {
       canvas.drawLine(Offset(cx - 8, cy), Offset(cx + 8, cy), paint);
       canvas.drawLine(Offset(cx, cy - 8), Offset(cx, cy + 8), paint);
 
-      final label = '$cls $conf% | ${dist.toStringAsFixed(1)}m [$zone]${inSafe ? ' *SAFE' : ''}';
+      final label = '$cls · ${dist.toStringAsFixed(1)}m';
       final textSpan = TextSpan(
         text: label,
         style: const TextStyle(

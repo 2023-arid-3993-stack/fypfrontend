@@ -12,8 +12,9 @@ class FleetSelectionScreen extends StatefulWidget {
 
 class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
   List<Robot> robots = [];
-  int selectedRobotId = 1;
+  int? selectedRobotId;
   bool isLoading = true;
+  bool isConnecting = false;
 
   @override
   void initState() {
@@ -68,29 +69,85 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
   }
 
   Future<void> _loadRobots() async {
+    if (mounted) {
+      setState(() => isLoading = true);
+    }
     final list = await ApiService.fetchRobots();
+    if (!mounted) return;
     setState(() {
       robots = list;
       isLoading = false;
-      if (robots.isNotEmpty) {
-        final firstAvail = robots.firstWhere(
-          (r) => r.status == 'AVAILABLE',
-          orElse: () => robots.first,
-        );
-        selectedRobotId = firstAvail.robotId;
+      final availableList = robots.where((r) => r.status == 'AVAILABLE').toList();
+      if (availableList.isNotEmpty) {
+        final keepExisting = availableList.any((r) => r.robotId == selectedRobotId);
+        if (!keepExisting) {
+          selectedRobotId = availableList.first.robotId;
+        }
+      } else {
+        selectedRobotId = null;
       }
     });
   }
 
+  Future<void> _connectToSelectedRobot(Robot selectedRobot) async {
+    if (isConnecting || isLoading || selectedRobot.status != 'AVAILABLE') return;
+    setState(() => isConnecting = true);
+
+    final connectedRobot = await ApiService.connectRobot(selectedRobot.robotId);
+    if (!mounted) return;
+
+    setState(() => isConnecting = false);
+    if (connectedRobot != null) {
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => HomeScreen(selectedRobot: connectedRobot),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFFEF4444),
+          content: Text('Unable to connect to ${selectedRobot.name}.'),
+        ),
+      );
+      _loadRobots();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final selectedRobot = robots.firstWhere(
-      (r) => r.robotId == selectedRobotId,
-      orElse: () => Robot(robotId: 1, name: "Alpha", hardware: "ESP32-CAM", firmwareVersion: "2.4.1", status: "AVAILABLE", batteryPct: 82, currentLocationName: "Lab 7"),
-    );
-
     final availableRobots = robots.where((r) => r.status == 'AVAILABLE').toList();
     final busyOfflineRobots = robots.where((r) => r.status != 'AVAILABLE').toList();
+    Robot? selectedRobot;
+    if (selectedRobotId != null) {
+      for (final r in availableRobots) {
+        if (r.robotId == selectedRobotId) {
+          selectedRobot = r;
+          break;
+        }
+      }
+    }
+
+    final bool canConnect = !isLoading &&
+        !isConnecting &&
+        availableRobots.isNotEmpty &&
+        selectedRobot != null &&
+        selectedRobot.status == 'AVAILABLE';
+
+    String buttonLabel;
+    if (isLoading) {
+      buttonLabel = 'Loading Robots...';
+    } else if (isConnecting && selectedRobot != null) {
+      final shortName = selectedRobot.name.replaceAll("VisionBot · ", "").replaceAll("VisionBot ", "");
+      buttonLabel = 'Connecting to $shortName...';
+    } else if (canConnect) {
+      final shortName = selectedRobot.name.replaceAll("VisionBot · ", "").replaceAll("VisionBot ", "");
+      buttonLabel = 'Connect to $shortName';
+    } else if (robots.isEmpty) {
+      buttonLabel = 'No Robots Found';
+    } else {
+      buttonLabel = 'No Available Robot';
+    }
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -209,52 +266,58 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
                           ),
               ),
 
-              // Connect Button
+              // Connect Button (strictly disabled until robots finish loading & an AVAILABLE robot is selected)
               SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: selectedRobot.status == 'AVAILABLE'
-                        ? const Color(0xFF4F46E5)
-                        : (selectedRobot.status == 'BUSY' ? const Color(0xFFD97706) : const Color(0xFF94A3B8)),
+                    backgroundColor: canConnect ? const Color(0xFF4F46E5) : const Color(0xFFCBD5E1),
+                    disabledBackgroundColor: const Color(0xFFCBD5E1),
+                    disabledForegroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  onPressed: selectedRobot.status == 'OFFLINE'
-                      ? null
-                      : () async {
-                          final nav = Navigator.of(context);
-                          if (selectedRobot.status == 'BUSY') {
-                            await ApiService.releaseRobot(selectedRobot.robotId);
-                          }
-                          if (mounted) {
-                            nav.pushReplacement(
-                              MaterialPageRoute(
-                                builder: (_) => HomeScreen(selectedRobot: selectedRobot),
+                  onPressed: canConnect
+                      ? () => _connectToSelectedRobot(selectedRobot!)
+                      : null,
+                  child: isConnecting || isLoading
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              buttonLabel,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
                               ),
-                            );
-                          }
-                        },
-                  child: Text(
-                    selectedRobot.status == 'OFFLINE'
-                        ? '${selectedRobot.name.replaceAll("VisionBot · ", "").replaceAll("VisionBot ", "")} is Offline'
-                        : (selectedRobot.status == 'BUSY'
-                            ? 'Release & Connect to ${selectedRobot.name.replaceAll("VisionBot · ", "").replaceAll("VisionBot ", "")}'
-                            : 'Connect to ${selectedRobot.name.replaceAll("VisionBot · ", "").replaceAll("VisionBot ", "")}'),
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
+                            ),
+                          ],
+                        )
+                      : Text(
+                          buttonLabel,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 8),
-              const Center(
+              Center(
                 child: Text(
-                  'SELECT A ROBOT TO CONTINUE',
-                  style: TextStyle(
+                  canConnect
+                      ? 'TAP CONNECT TO ENTER ROBOT DASHBOARD'
+                      : (isLoading ? 'LOADING AVAILABLE ROBOTS...' : 'AVAILABLE ROBOT REQUIRED TO CONNECT'),
+                  style: const TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 8.5,
                     color: Color(0xFF94A3B8),
@@ -271,10 +334,11 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
   }
 
   Widget _buildRobotCard(Robot robot, {required bool isAvailable}) {
-    final isSelected = selectedRobotId == robot.robotId;
+    final isSelected = isAvailable && selectedRobotId == robot.robotId;
 
     return GestureDetector(
       onTap: () {
+        if (!isAvailable) return;
         setState(() {
           selectedRobotId = robot.robotId;
         });
@@ -369,6 +433,24 @@ class _FleetSelectionScreenState extends State<FleetSelectionScreen> {
                 isSelected ? Icons.check_circle_rounded : Icons.radio_button_unchecked,
                 color: isSelected ? const Color(0xFF4F46E5) : const Color(0xFFCBD5E1),
                 size: 22,
+              )
+            else if (robot.status == 'BUSY')
+              TextButton(
+                onPressed: isConnecting
+                    ? null
+                    : () async {
+                        await ApiService.releaseRobot(robot.robotId);
+                        _loadRobots();
+                      },
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  backgroundColor: const Color(0xFFFEF3C7),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                child: const Text(
+                  'Release',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                ),
               )
             else
               const Icon(

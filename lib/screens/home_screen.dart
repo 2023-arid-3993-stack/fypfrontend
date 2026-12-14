@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import '../models/models.dart';
+import '../services/api_service.dart';
 import 'locations_directory_screen.dart';
-import 'manual_control_screen.dart';
+import 'autonomous_setup_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final Robot selectedRobot;
-  const HomeScreen({Key? key, required this.selectedRobot}) : super(key: key);
+  const HomeScreen({super.key, required this.selectedRobot});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -15,13 +16,49 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   int _currentTabIndex = 0;
+  late String _currentLocationName;
+  late int _batteryPct;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentLocationName = widget.selectedRobot.currentLocationName;
+    _batteryPct = widget.selectedRobot.batteryPct;
+    _refreshRobotTelemetry();
+  }
+
+  Future<void> _refreshRobotTelemetry() async {
+    final details = await ApiService.fetchRobotDetails(widget.selectedRobot.robotId);
+    if (mounted && details != null) {
+      setState(() {
+        if (details['location'] != null) {
+          _currentLocationName = details['location'] as String;
+        }
+        if (details['battery_pct'] != null) {
+          _batteryPct = (details['battery_pct'] as num).toInt();
+        }
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_currentTabIndex == 1) {
-      return ManualControlScreen(selectedRobot: widget.selectedRobot, onTabChanged: (i) => setState(() => _currentTabIndex = i));
+      return AutonomousSetupScreen(
+        selectedRobot: widget.selectedRobot,
+        onTabChanged: (i) {
+          setState(() => _currentTabIndex = i);
+          if (i == 0) _refreshRobotTelemetry();
+        },
+      );
     } else if (_currentTabIndex == 2) {
-      return SettingsScreen(selectedRobot: widget.selectedRobot, onTabChanged: (i) => setState(() => _currentTabIndex = i));
+      return SettingsScreen(
+        selectedRobot: widget.selectedRobot,
+        onTabChanged: (i) {
+          setState(() => _currentTabIndex = i);
+          if (i == 0) _refreshRobotTelemetry();
+        },
+      );
     }
 
     return Scaffold(
@@ -49,9 +86,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       const SizedBox(height: 3),
-                      const Text(
-                        'Academic Complex · Ground Floor',
-                        style: TextStyle(
+                      Text(
+                        '$_currentLocationName · Ground Floor',
+                        style: const TextStyle(
                           fontSize: 11,
                           color: Color(0xFF64748B),
                           fontWeight: FontWeight.w500,
@@ -69,7 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(
-                          '● ONLINE',
+                          '● CONNECTED',
                           style: TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 9,
@@ -87,7 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '🔋 ${widget.selectedRobot.batteryPct}%',
+                          '$_batteryPct% BAT',
                           style: const TextStyle(
                             fontFamily: 'monospace',
                             fontSize: 9,
@@ -173,9 +210,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     color: const Color(0xFF4F46E5),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
-                                  child: const Text(
-                                    'ALPHA',
-                                    style: TextStyle(
+                                  child: Text(
+                                    widget.selectedRobot.name.split(' ').last.toUpperCase(),
+                                    style: const TextStyle(
                                       fontFamily: 'monospace',
                                       fontSize: 8,
                                       fontWeight: FontWeight.w800,
@@ -211,11 +248,11 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Action Card: Robot Control
+              // Action Card: Autonomous Mission
               _buildActionCard(
-                icon: Icons.sports_esports_rounded,
-                title: 'Robot Control',
-                subtitle: 'Drive manually or set an autonomous mission.',
+                icon: Icons.navigation_rounded,
+                title: 'Autonomous Mission',
+                subtitle: 'Set pickup/drop route & launch live OCR + 2m vision.',
                 onTap: () {
                   setState(() => _currentTabIndex = 1);
                 },

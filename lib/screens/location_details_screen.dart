@@ -119,29 +119,6 @@ class LocationDetailsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 24),
-
-            // Edit Location Button
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4F46E5),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                  elevation: 0,
-                ),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Edit location mode activated')),
-                  );
-                },
-                child: const Text(
-                  'Edit Location',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white),
-                ),
-              ),
-            ),
           ],
         ),
       ),
