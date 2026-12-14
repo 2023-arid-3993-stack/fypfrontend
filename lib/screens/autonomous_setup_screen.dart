@@ -185,7 +185,7 @@ class _AutonomousSetupScreenState extends State<AutonomousSetupScreen> {
                 final res = await Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => PickupLocationScreen(selectedLocationId: pickupLocation?.locationId ?? 1),
+                    builder: (_) => PickupLocationScreen(selectedLocationId: pickupLocation?.locationId ?? 0),
                   ),
                 );
                 if (res != null && res is LocationItem) {
@@ -204,7 +204,7 @@ class _AutonomousSetupScreenState extends State<AutonomousSetupScreen> {
                 final res = await Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (_) => DropLocationScreen(selectedLocationId: dropLocation?.locationId ?? 2),
+                    builder: (_) => DropLocationScreen(selectedLocationId: dropLocation?.locationId ?? 0),
                   ),
                 );
                 if (res != null && res is LocationItem) {

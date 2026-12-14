@@ -193,14 +193,14 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
               status: isCompleted ? 'SUCCESS' : (telemetry?.status ?? 'IN_PROGRESS'),
               pickup: telemetry?.pickup ?? widget.pickupName,
               drop: telemetry?.drop ?? widget.dropName,
-              totalDistanceM: missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 70,
+              totalDistanceM: missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 0,
               distanceSoFarM: isCompleted
-                  ? (missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 70)
+                  ? (missionProg?["total_distance_m"] ?? telemetry?.totalDistanceM ?? 0)
                   : (missionProg?["distance_so_far_m"] ?? telemetry?.distanceSoFarM ?? 0),
               speedMps: isCompleted
                   ? 0.0
-                  : ((missionProg?["speed_mps"] as num?)?.toDouble() ?? telemetry?.speedMps ?? 0.6),
-              etaSeconds: isCompleted ? 0 : (missionProg?["eta_seconds"] ?? telemetry?.etaSeconds ?? 116),
+                  : ((missionProg?["speed_mps"] as num?)?.toDouble() ?? telemetry?.speedMps ?? 0.0),
+              etaSeconds: isCompleted ? 0 : (missionProg?["eta_seconds"] ?? telemetry?.etaSeconds ?? 0),
               positionNote: liveLocation?.positionNote ?? telemetry?.positionNote ?? 'In transit',
               safetyStatus: summary["safety_status"] ?? "CLEAR",
               closestDistanceM: (summary["closest_distance_m"] as num?)?.toDouble(),
@@ -493,11 +493,11 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   Widget _buildRouteProgressCard() {
-    final totalDist = telemetry?.totalDistanceM ?? 70;
+    final totalDist = telemetry?.totalDistanceM ?? 0;
     final distSoFar = telemetry?.distanceSoFarM ?? 0;
     final progress = totalDist > 0 ? (distSoFar / totalDist).clamp(0.0, 1.0) : 0.0;
     final etaSec = telemetry?.etaSeconds ?? 0;
-    final speed = telemetry?.speedMps ?? 0.6;
+    final speed = telemetry?.speedMps ?? 0.0;
     final etaStr = "${etaSec ~/ 60}:${(etaSec % 60).toString().padLeft(2, '0')}";
     final isCompleted = telemetry?.status == 'SUCCESS' || (liveLocation?.missionCompleted == true);
     final isPickupStarted = liveLocation?.missionPickupStarted == true;
@@ -576,7 +576,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
   }
 
   Widget _buildCurrentPositionCard() {
-    final posNote = liveLocation?.positionNote ?? telemetry?.positionNote ?? "Main Path · En route to ${widget.dropName}";
+    final posNote = liveLocation?.positionNote ?? telemetry?.positionNote ?? "En route to ${widget.dropName}";
     final coordsText = liveLocation != null
         ? 'Location: ${liveLocation!.locationName} · (${liveLocation!.x}m, ${liveLocation!.y}m) · ${liveLocation!.headingDeg}°'
         : 'Real-time WebSocket tracking active';

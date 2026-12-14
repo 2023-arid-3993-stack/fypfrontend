@@ -17,12 +17,14 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _currentTabIndex = 0;
   late String _currentLocationName;
+  late String _currentFloorName;
   late int _batteryPct;
 
   @override
   void initState() {
     super.initState();
     _currentLocationName = widget.selectedRobot.currentLocationName;
+    _currentFloorName = widget.selectedRobot.currentFloorName;
     _batteryPct = widget.selectedRobot.batteryPct;
     _refreshRobotTelemetry();
   }
@@ -33,6 +35,9 @@ class _HomeScreenState extends State<HomeScreen> {
       setState(() {
         if (details['location'] != null) {
           _currentLocationName = details['location'] as String;
+        }
+        if (details['floor_name'] != null) {
+          _currentFloorName = details['floor_name'] as String;
         }
         if (details['battery_pct'] != null) {
           _batteryPct = (details['battery_pct'] as num).toInt();
@@ -87,7 +92,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        '$_currentLocationName · Ground Floor',
+                        '$_currentLocationName · $_currentFloorName',
                         style: const TextStyle(
                           fontSize: 11,
                           color: Color(0xFF64748B),

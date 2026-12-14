@@ -49,7 +49,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF0F172A), letterSpacing: -0.4),
             ),
             Text(
-              'Ground Floor · Mission Logs',
+              'Mission Telemetry & Logs',
               style: TextStyle(fontSize: 10.5, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
             ),
           ],

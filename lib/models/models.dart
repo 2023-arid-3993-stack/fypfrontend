@@ -8,6 +8,7 @@ class Robot {
   final int batteryPct;
   final int? currentLocationId;
   final String currentLocationName;
+  final String currentFloorName;
 
   Robot({
     required this.robotId,
@@ -19,19 +20,47 @@ class Robot {
     required this.batteryPct,
     this.currentLocationId,
     required this.currentLocationName,
+    this.currentFloorName = 'Unknown',
   });
 
   factory Robot.fromJson(Map<String, dynamic> json) {
     return Robot(
-      robotId: json['robot_id'] ?? 1,
-      name: json['name'] ?? 'VisionBot',
+      robotId: json['robot_id'] ?? 0,
+      name: json['name'] ?? 'Robot',
       deviceAddress: json['device_address'],
-      hardware: json['hardware'] ?? 'ESP32-CAM',
-      firmwareVersion: json['firmware_version'] ?? '2.4.1',
+      hardware: json['hardware'] ?? 'Unknown',
+      firmwareVersion: json['firmware_version'] ?? '',
       status: json['status'] ?? 'OFFLINE',
-      batteryPct: json['battery_pct'] ?? 100,
+      batteryPct: json['battery_pct'] ?? 0,
       currentLocationId: json['current_location_id'],
       currentLocationName: json['current_location_name'] ?? 'Unknown',
+      currentFloorName: json['current_floor_name'] ?? 'Unknown',
+    );
+  }
+}
+
+class FloorItem {
+  final int floorId;
+  final int buildingId;
+  final String? buildingName;
+  final int floorNumber;
+  final String name;
+
+  FloorItem({
+    required this.floorId,
+    required this.buildingId,
+    this.buildingName,
+    required this.floorNumber,
+    required this.name,
+  });
+
+  factory FloorItem.fromJson(Map<String, dynamic> json) {
+    return FloorItem(
+      floorId: json['floor_id'] ?? 0,
+      buildingId: json['building_id'] ?? 0,
+      buildingName: json['building_name'],
+      floorNumber: json['floor_number'] ?? 0,
+      name: json['name'] ?? 'Unknown',
     );
   }
 }
@@ -91,7 +120,7 @@ class LocationItem {
     return LocationItem(
       locationId: json['location_id'] ?? 0,
       floorId: json['floor_id'] ?? 0,
-      floorName: json['floor_name'] ?? 'Ground Floor',
+      floorName: json['floor_name'] ?? 'Unknown',
       name: json['name'] ?? '',
       locationType: json['location_type'] ?? 'ROOM',
       adjacentRooms: json['adjacent_rooms'] ?? 'None',
@@ -125,13 +154,13 @@ class MissionItem {
   factory MissionItem.fromJson(Map<String, dynamic> json) {
     return MissionItem(
       missionId: json['mission_id'] ?? 0,
-      pickup: json['pickup'] ?? 'Lab 7',
-      drop: json['drop'] ?? 'Lab 3',
+      pickup: json['pickup'] ?? 'Unknown',
+      drop: json['drop'] ?? 'Unknown',
       status: json['status'] ?? 'SUCCESS',
-      distanceM: json['distance_m'] ?? 100,
-      duration: json['duration'] ?? '4m 00s',
-      timeAgo: json['time_ago'] ?? 'Today',
-      note: json['note'] ?? 'corridor',
+      distanceM: json['distance_m'] ?? 0,
+      duration: json['duration'] ?? '0m 0s',
+      timeAgo: json['time_ago'] ?? '',
+      note: json['note'] ?? '',
     );
   }
 }
@@ -179,15 +208,15 @@ class LiveMissionTelemetry {
 
     return LiveMissionTelemetry(
       missionId: json['mission_id'] ?? 0,
-      robotId: json['robot_id'] ?? 1,
+      robotId: json['robot_id'] ?? 0,
       status: json['status'] ?? 'IN_PROGRESS',
-      pickup: json['pickup'] ?? 'Lab 7',
-      drop: json['drop'] ?? 'Lab 3',
-      totalDistanceM: json['total_distance_m'] ?? 70,
+      pickup: json['pickup'] ?? 'Unknown',
+      drop: json['drop'] ?? 'Unknown',
+      totalDistanceM: json['total_distance_m'] ?? 0,
       distanceSoFarM: json['distance_so_far_m'] ?? 0,
-      speedMps: (json['speed_mps'] ?? 0.6).toDouble(),
-      etaSeconds: json['eta_seconds'] ?? 116,
-      positionNote: json['position_note'] ?? 'In transit',
+      speedMps: (json['speed_mps'] ?? 0.0).toDouble(),
+      etaSeconds: json['eta_seconds'] ?? 0,
+      positionNote: json['position_note'] ?? 'Waiting for Start OCR',
       safetyStatus: det['safety_status'] ?? 'CLEAR',
       closestDistanceM: det['closest_distance_m'] != null ? (det['closest_distance_m']).toDouble() : null,
       primaryObstacleClass: primary != null ? primary['class'] : null,
@@ -273,9 +302,9 @@ class LocationUpdate {
 
   factory LocationUpdate.fromJson(Map<String, dynamic> json) {
     return LocationUpdate(
-      robotId: json['robot_id'] ?? 1,
+      robotId: json['robot_id'] ?? 0,
       locationId: json['location_id'],
-      locationName: json['location_name'] ?? 'Lab 7 (Docking Bay)',
+      locationName: json['location_name'] ?? 'Unknown',
       x: (json['x'] as num?)?.toDouble() ?? 0.0,
       y: (json['y'] as num?)?.toDouble() ?? 0.0,
       headingDeg: (json['heading_deg'] as num?)?.toInt() ?? 0,

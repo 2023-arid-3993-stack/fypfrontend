@@ -137,10 +137,15 @@ class _PickupLocationScreenState extends State<PickupLocationScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         elevation: 0,
                       ),
-                      onPressed: () {
-                        final picked = locations.firstWhere((l) => l.locationId == currentSelectedId, orElse: () => locations.first);
-                        Navigator.pop(context, picked);
-                      },
+                      onPressed: locations.isEmpty
+                          ? null
+                          : () {
+                              final picked = locations.firstWhere(
+                                (l) => l.locationId == currentSelectedId,
+                                orElse: () => locations.first,
+                              );
+                              Navigator.pop(context, picked);
+                            },
                       child: const Text('Confirm Pickup', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white)),
                     ),
                   ),

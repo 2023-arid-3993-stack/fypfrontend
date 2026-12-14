@@ -137,10 +137,15 @@ class _DropLocationScreenState extends State<DropLocationScreen> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                         elevation: 0,
                       ),
-                      onPressed: () {
-                        final picked = locations.firstWhere((l) => l.locationId == currentSelectedId, orElse: () => locations.first);
-                        Navigator.pop(context, picked);
-                      },
+                      onPressed: locations.isEmpty
+                          ? null
+                          : () {
+                              final picked = locations.firstWhere(
+                                (l) => l.locationId == currentSelectedId,
+                                orElse: () => locations.first,
+                              );
+                              Navigator.pop(context, picked);
+                            },
                       child: const Text('Confirm Drop', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: Colors.white)),
                     ),
                   ),

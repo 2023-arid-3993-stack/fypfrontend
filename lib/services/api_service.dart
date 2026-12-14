@@ -79,7 +79,34 @@ class ApiService {
     return null;
   }
 
-  // --- Screen 03 & 04 & 10 & 11: Locations Directory ---
+  // --- Screen 03 & 04 & 10 & 11 & 12: Floors & Locations Directory ---
+  static Future<List<FloorItem>> fetchFloors() async {
+    try {
+      final res = await http.get(Uri.parse("$baseUrl/api/floors")).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final List list = jsonDecode(res.body);
+        return list.map((e) => FloorItem.fromJson(e)).toList();
+      }
+    } catch (e) {
+      // Return empty list on network error
+    }
+    return [];
+  }
+
+  static Future<List<String>> fetchLocationTypes() async {
+    try {
+      final res = await http.get(Uri.parse("$baseUrl/api/locations/types")).timeout(const Duration(seconds: 4));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final List types = data['types'] ?? [];
+        return types.map((e) => e.toString()).toList();
+      }
+    } catch (e) {
+      // Return empty list on network error
+    }
+    return [];
+  }
+
   static Future<List<LocationItem>> fetchLocations() async {
     try {
       final res = await http.get(Uri.parse("$baseUrl/api/locations")).timeout(const Duration(seconds: 4));

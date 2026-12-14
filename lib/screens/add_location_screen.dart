@@ -11,28 +11,47 @@ class AddLocationScreen extends StatefulWidget {
 
 class _AddLocationScreenState extends State<AddLocationScreen> {
   final _nameController = TextEditingController();
-  String _selectedFloor = 'Ground Floor';
-  String _selectedType = 'LAB';
+  FloorItem? _selectedFloor;
+  String? _selectedType;
   final Map<int, String> _selectedRooms = {}; // locationId -> 'LEFT' | 'RIGHT'
   final Map<int, String> _selectedLandmarks = {}; // locationId -> 'LEFT' | 'RIGHT'
   bool _isSaving = false;
-  bool _isLoadingLocations = true;
+  bool _isLoadingData = true;
 
-  final List<String> _types = ['LAB', 'OFFICE', 'ROOM', 'STAIRS', 'GATE'];
+  List<FloorItem> _floors = [];
+  List<String> _types = [];
   List<LocationItem> _allLocations = [];
 
   @override
   void initState() {
     super.initState();
-    _loadLocations();
+    _loadInitialData();
   }
 
-  Future<void> _loadLocations() async {
-    final list = await ApiService.fetchLocations();
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadInitialData() async {
+    final results = await Future.wait([
+      ApiService.fetchFloors(),
+      ApiService.fetchLocationTypes(),
+      ApiService.fetchLocations(),
+    ]);
+    final floors = results[0] as List<FloorItem>;
+    final types = results[1] as List<String>;
+    final locations = results[2] as List<LocationItem>;
+
     if (mounted) {
       setState(() {
-        _allLocations = list;
-        _isLoadingLocations = false;
+        _floors = floors;
+        _selectedFloor = floors.isNotEmpty ? floors.first : null;
+        _types = types;
+        _selectedType = types.contains('LAB') ? 'LAB' : (types.isNotEmpty ? types.first : null);
+        _allLocations = locations;
+        _isLoadingData = false;
       });
     }
   }
@@ -53,6 +72,18 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
       );
       return;
     }
+    if (_selectedFloor == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Floors not loaded. Please check backend connection.')),
+      );
+      return;
+    }
+    if (_selectedType == null || _selectedType!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please select a location type')),
+      );
+      return;
+    }
 
     final List<Map<String, dynamic>> adjacencies = [
       ..._selectedRooms.entries.map((e) => {
@@ -70,29 +101,28 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
     setState(() => _isSaving = true);
     final success = await ApiService.addLocation(
       name: name,
-      floorId: 1, // Ground Floor
-      type: _selectedType,
+      floorId: _selectedFloor!.floorId,
+      type: _selectedType!,
       adjacencies: adjacencies,
       adjacentRooms: _selectedRooms.keys.toList(),
       adjacentLandmarks: _selectedLandmarks.keys.toList(),
     );
 
+    if (!mounted) return;
     setState(() => _isSaving = false);
     if (success) {
-      if (mounted) {
-        Navigator.pop(context, true);
-      }
+      Navigator.pop(context, true);
     } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to save location')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Failed to save location')),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final subtitleFloor = _selectedFloor?.name ?? (_isLoadingData ? 'Loading floors...' : 'Select floor');
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -102,10 +132,10 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
           icon: const Icon(Icons.chevron_left_rounded, color: Color(0xFF0F172A), size: 30),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            const Text(
               'Add Location',
               style: TextStyle(
                 fontSize: 20,
@@ -115,8 +145,8 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
               ),
             ),
             Text(
-              'New indoor destination · Ground Floor',
-              style: TextStyle(
+              'New indoor destination · $subtitleFloor',
+              style: const TextStyle(
                 fontSize: 10.5,
                 color: Color(0xFF64748B),
                 fontWeight: FontWeight.w500,
@@ -135,7 +165,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
             TextField(
               controller: _nameController,
               decoration: InputDecoration(
-                hintText: 'e.g. Lab 8',
+                hintText: 'Enter destination name',
                 hintStyle: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
                 filled: true,
                 fillColor: Colors.white,
@@ -156,7 +186,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
             ),
             const SizedBox(height: 16),
 
-            // FLOOR DROPDOWN
+            // FLOOR DROPDOWN (Dynamic from MySQL `floor` table)
             _sectionLabel('FLOOR'),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -165,53 +195,89 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFDBE3EE)),
               ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  value: _selectedFloor,
-                  isExpanded: true,
-                  icon: const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
-                  items: const [
-                    DropdownMenuItem(value: 'Ground Floor', child: Text('Ground Floor', style: TextStyle(fontSize: 13))),
-                    DropdownMenuItem(value: 'First Floor', child: Text('First Floor', style: TextStyle(fontSize: 13))),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) setState(() => _selectedFloor = val);
-                  },
-                ),
-              ),
+              child: _isLoadingData
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            height: 16,
+                            width: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF4F46E5)),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Loading floors from database...', style: TextStyle(fontSize: 12.5, color: Color(0xFF64748B))),
+                        ],
+                      ),
+                    )
+                  : _floors.isEmpty
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 14),
+                          child: Text('No floors found in database', style: TextStyle(fontSize: 12.5, color: Color(0xFFEF4444))),
+                        )
+                      : DropdownButtonHideUnderline(
+                          child: DropdownButton<int>(
+                            value: _selectedFloor?.floorId,
+                            isExpanded: true,
+                            icon: const Icon(Icons.arrow_drop_down_rounded, color: Color(0xFF64748B)),
+                            items: _floors
+                                .map((flr) => DropdownMenuItem<int>(
+                                      value: flr.floorId,
+                                      child: Text(
+                                        flr.buildingName != null && flr.buildingName!.isNotEmpty
+                                            ? '${flr.name} · ${flr.buildingName}'
+                                            : flr.name,
+                                        style: const TextStyle(fontSize: 13),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                final matched = _floors.firstWhere((f) => f.floorId == val);
+                                setState(() => _selectedFloor = matched);
+                              }
+                            },
+                          ),
+                        ),
             ),
             const SizedBox(height: 16),
 
-            // LOCATION TYPE CHIPS
+            // LOCATION TYPE CHIPS (Dynamic from backend `/api/locations/types`)
             _sectionLabel('LOCATION TYPE'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _types.map((type) {
-                final isSel = _selectedType == type;
-                return ChoiceChip(
-                  label: Text(type),
-                  selected: isSel,
-                  selectedColor: const Color(0xFF4F46E5),
-                  backgroundColor: Colors.white,
-                  labelStyle: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: isSel ? Colors.white : const Color(0xFF475569),
+            _isLoadingData
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8.0),
+                    child: SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF4F46E5))),
+                  )
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _types.map((type) {
+                      final isSel = _selectedType == type;
+                      return ChoiceChip(
+                        label: Text(type),
+                        selected: isSel,
+                        selectedColor: const Color(0xFF4F46E5),
+                        backgroundColor: Colors.white,
+                        labelStyle: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: isSel ? Colors.white : const Color(0xFF475569),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(99),
+                          side: BorderSide(color: isSel ? const Color(0xFF4F46E5) : const Color(0xFFDBE3EE)),
+                        ),
+                        onSelected: (_) => setState(() => _selectedType = type),
+                      );
+                    }).toList(),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(99),
-                    side: BorderSide(color: isSel ? const Color(0xFF4F46E5) : const Color(0xFFDBE3EE)),
-                  ),
-                  onSelected: (_) => setState(() => _selectedType = type),
-                );
-              }).toList(),
-            ),
             const SizedBox(height: 16),
 
             // ADJACENT ROOM CHIPS
             _sectionLabel('ADJACENT ROOM'),
-            _isLoadingLocations
+            _isLoadingData
                 ? const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8.0),
                     child: SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF4F46E5))),
@@ -252,7 +318,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
 
             // ADJACENT LANDMARK CHIPS
             _sectionLabel('ADJACENT LT / LANDMARK'),
-            _isLoadingLocations
+            _isLoadingData
                 ? const SizedBox.shrink()
                 : Wrap(
                     spacing: 8,
@@ -301,7 +367,18 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                   children: [
                     ..._selectedRooms.entries.map((entry) {
                       final locName = _allLocations
-                          .firstWhere((l) => l.locationId == entry.key, orElse: () => LocationItem(locationId: entry.key, floorId: 1, floorName: 'Ground Floor', name: 'Room ${entry.key}', locationType: 'ROOM', adjacentRooms: '', adjacentPaths: ''))
+                          .firstWhere(
+                            (l) => l.locationId == entry.key,
+                            orElse: () => LocationItem(
+                              locationId: entry.key,
+                              floorId: _selectedFloor?.floorId ?? 0,
+                              floorName: _selectedFloor?.name ?? 'Unknown',
+                              name: 'Room ${entry.key}',
+                              locationType: 'ROOM',
+                              adjacentRooms: '',
+                              adjacentPaths: '',
+                            ),
+                          )
                           .name;
                       return _sideSelectorRow(
                         label: '$locName (ROOM)',
@@ -311,7 +388,18 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                     }),
                     ..._selectedLandmarks.entries.map((entry) {
                       final locName = _allLocations
-                          .firstWhere((l) => l.locationId == entry.key, orElse: () => LocationItem(locationId: entry.key, floorId: 1, floorName: 'Ground Floor', name: 'LT ${entry.key}', locationType: 'LT', adjacentRooms: '', adjacentPaths: ''))
+                          .firstWhere(
+                            (l) => l.locationId == entry.key,
+                            orElse: () => LocationItem(
+                              locationId: entry.key,
+                              floorId: _selectedFloor?.floorId ?? 0,
+                              floorName: _selectedFloor?.name ?? 'Unknown',
+                              name: 'LT ${entry.key}',
+                              locationType: 'LT',
+                              adjacentRooms: '',
+                              adjacentPaths: '',
+                            ),
+                          )
                           .name;
                       return _sideSelectorRow(
                         label: '$locName (LT)',

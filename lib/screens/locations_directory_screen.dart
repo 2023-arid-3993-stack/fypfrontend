@@ -31,6 +31,11 @@ class _LocationsDirectoryScreenState extends State<LocationsDirectoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final floorNames = locations.map((l) => l.floorName).where((f) => f.isNotEmpty).toSet().toList();
+    final floorSummary = floorNames.isEmpty
+        ? 'Campus Map'
+        : (floorNames.length == 1 ? floorNames.first : '${floorNames.length} Floors');
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -53,7 +58,7 @@ class _LocationsDirectoryScreenState extends State<LocationsDirectoryScreen> {
               ),
             ),
             Text(
-              'Ground Floor · ${locations.length} saved destinations',
+              '$floorSummary · ${locations.length} saved destinations',
               style: const TextStyle(
                 fontSize: 10.5,
                 color: Color(0xFF64748B),
@@ -77,9 +82,9 @@ class _LocationsDirectoryScreenState extends State<LocationsDirectoryScreen> {
                         color: const Color(0xFFEEF2FF),
                         borderRadius: BorderRadius.circular(99),
                       ),
-                      child: const Text(
-                        'Ground Floor',
-                        style: TextStyle(
+                      child: Text(
+                        floorNames.isEmpty ? 'All Floors' : floorNames.join(' · '),
+                        style: const TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 9,
                           fontWeight: FontWeight.w700,
