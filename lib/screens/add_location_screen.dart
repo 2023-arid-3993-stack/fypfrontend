@@ -13,8 +13,8 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
   final _nameController = TextEditingController();
   String _selectedFloor = 'Ground Floor';
   String _selectedType = 'LAB';
-  final Set<int> _selectedRooms = {};
-  final Set<int> _selectedLandmarks = {};
+  final Map<int, String> _selectedRooms = {}; // locationId -> 'LEFT' | 'RIGHT'
+  final Map<int, String> _selectedLandmarks = {}; // locationId -> 'LEFT' | 'RIGHT'
   bool _isSaving = false;
   bool _isLoadingLocations = true;
 
@@ -42,7 +42,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
       .toList();
 
   List<LocationItem> get _landmarks => _allLocations
-      .where((l) => ['PATH', 'GATE', 'STAIRS', 'OFFICE'].contains(l.locationType.toUpperCase()))
+      .where((l) => ['LT', 'PATH', 'GATE', 'STAIRS', 'OFFICE'].contains(l.locationType.toUpperCase()))
       .toList();
 
   Future<void> _saveLocation() async {
@@ -54,13 +54,27 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
       return;
     }
 
+    final List<Map<String, dynamic>> adjacencies = [
+      ..._selectedRooms.entries.map((e) => {
+            'adjacent_location_id': e.key,
+            'adjacency_type': 'ROOM',
+            'side': e.value,
+          }),
+      ..._selectedLandmarks.entries.map((e) => {
+            'adjacent_location_id': e.key,
+            'adjacency_type': 'LT',
+            'side': e.value,
+          }),
+    ];
+
     setState(() => _isSaving = true);
     final success = await ApiService.addLocation(
       name: name,
       floorId: 1, // Ground Floor
       type: _selectedType,
-      adjacentRooms: _selectedRooms.toList(),
-      adjacentLandmarks: _selectedLandmarks.toList(),
+      adjacencies: adjacencies,
+      adjacentRooms: _selectedRooms.keys.toList(),
+      adjacentLandmarks: _selectedLandmarks.keys.toList(),
     );
 
     setState(() => _isSaving = false);
@@ -207,9 +221,9 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                     runSpacing: 8,
                     children: _rooms.map((room) {
                       final id = room.locationId;
-                      final isSel = _selectedRooms.contains(id);
+                      final isSel = _selectedRooms.containsKey(id);
                       return FilterChip(
-                        label: Text(room.name),
+                        label: Text(isSel ? '${room.name} (${_selectedRooms[id]})' : room.name),
                         selected: isSel,
                         selectedColor: const Color(0xFF4F46E5),
                         backgroundColor: Colors.white,
@@ -225,7 +239,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                         onSelected: (selected) {
                           setState(() {
                             if (selected) {
-                              _selectedRooms.add(id);
+                              _selectedRooms[id] = 'RIGHT';
                             } else {
                               _selectedRooms.remove(id);
                             }
@@ -245,9 +259,9 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                     runSpacing: 8,
                     children: _landmarks.map((lmk) {
                       final id = lmk.locationId;
-                      final isSel = _selectedLandmarks.contains(id);
+                      final isSel = _selectedLandmarks.containsKey(id);
                       return FilterChip(
-                        label: Text(lmk.name),
+                        label: Text(isSel ? '${lmk.name} (${_selectedLandmarks[id]})' : lmk.name),
                         selected: isSel,
                         selectedColor: const Color(0xFF4F46E5),
                         backgroundColor: Colors.white,
@@ -263,7 +277,7 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                         onSelected: (selected) {
                           setState(() {
                             if (selected) {
-                              _selectedLandmarks.add(id);
+                              _selectedLandmarks[id] = 'RIGHT';
                             } else {
                               _selectedLandmarks.remove(id);
                             }
@@ -272,6 +286,43 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
                       );
                     }).toList(),
                   ),
+
+            if (_selectedRooms.isNotEmpty || _selectedLandmarks.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              _sectionLabel('SIDE (LEFT / RIGHT)'),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFDBE3EE)),
+                ),
+                child: Column(
+                  children: [
+                    ..._selectedRooms.entries.map((entry) {
+                      final locName = _allLocations
+                          .firstWhere((l) => l.locationId == entry.key, orElse: () => LocationItem(locationId: entry.key, floorId: 1, floorName: 'Ground Floor', name: 'Room ${entry.key}', locationType: 'ROOM', adjacentRooms: '', adjacentPaths: ''))
+                          .name;
+                      return _sideSelectorRow(
+                        label: '$locName (ROOM)',
+                        side: entry.value,
+                        onSideChanged: (s) => setState(() => _selectedRooms[entry.key] = s),
+                      );
+                    }),
+                    ..._selectedLandmarks.entries.map((entry) {
+                      final locName = _allLocations
+                          .firstWhere((l) => l.locationId == entry.key, orElse: () => LocationItem(locationId: entry.key, floorId: 1, floorName: 'Ground Floor', name: 'LT ${entry.key}', locationType: 'LT', adjacentRooms: '', adjacentPaths: ''))
+                          .name;
+                      return _sideSelectorRow(
+                        label: '$locName (LT)',
+                        side: entry.value,
+                        onSideChanged: (s) => setState(() => _selectedLandmarks[entry.key] = s),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 28),
 
             // Save Button
@@ -296,6 +347,45 @@ class _AddLocationScreenState extends State<AddLocationScreen> {
             const SizedBox(height: 20),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _sideSelectorRow({
+    required String label,
+    required String side,
+    required Function(String) onSideChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          for (final opt in const ['LEFT', 'RIGHT'])
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: ChoiceChip(
+                label: Text(opt),
+                selected: side == opt,
+                selectedColor: const Color(0xFF4F46E5),
+                backgroundColor: const Color(0xFFF8FAFC),
+                visualDensity: VisualDensity.compact,
+                labelStyle: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: side == opt ? Colors.white : const Color(0xFF475569),
+                ),
+                onSelected: (_) => onSideChanged(opt),
+              ),
+            ),
+        ],
       ),
     );
   }

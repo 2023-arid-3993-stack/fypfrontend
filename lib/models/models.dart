@@ -36,6 +36,32 @@ class Robot {
   }
 }
 
+class LocationAdjacencyItem {
+  final int adjacentLocationId;
+  final String name;
+  final String locationType;
+  final String adjacencyType; // 'LT' or 'ROOM'
+  final String side; // 'LEFT' or 'RIGHT'
+
+  LocationAdjacencyItem({
+    required this.adjacentLocationId,
+    required this.name,
+    required this.locationType,
+    required this.adjacencyType,
+    required this.side,
+  });
+
+  factory LocationAdjacencyItem.fromJson(Map<String, dynamic> json) {
+    return LocationAdjacencyItem(
+      adjacentLocationId: json['adjacent_location_id'] ?? 0,
+      name: json['name'] ?? '',
+      locationType: json['location_type'] ?? 'ROOM',
+      adjacencyType: json['adjacency_type'] ?? 'ROOM',
+      side: json['side'] ?? 'RIGHT',
+    );
+  }
+}
+
 class LocationItem {
   final int locationId;
   final int floorId;
@@ -44,6 +70,7 @@ class LocationItem {
   final String locationType;
   final String adjacentRooms;
   final String adjacentPaths;
+  final List<LocationAdjacencyItem> adjacencies;
 
   LocationItem({
     required this.locationId,
@@ -53,9 +80,14 @@ class LocationItem {
     required this.locationType,
     required this.adjacentRooms,
     required this.adjacentPaths,
+    this.adjacencies = const [],
   });
 
   factory LocationItem.fromJson(Map<String, dynamic> json) {
+    final adjList = (json['adjacencies'] as List<dynamic>?)
+            ?.map((e) => LocationAdjacencyItem.fromJson(e as Map<String, dynamic>))
+            .toList() ??
+        const [];
     return LocationItem(
       locationId: json['location_id'] ?? 0,
       floorId: json['floor_id'] ?? 0,
@@ -63,7 +95,8 @@ class LocationItem {
       name: json['name'] ?? '',
       locationType: json['location_type'] ?? 'ROOM',
       adjacentRooms: json['adjacent_rooms'] ?? 'None',
-      adjacentPaths: json['adjacent_paths'] ?? 'Main Corridor',
+      adjacentPaths: json['adjacent_paths'] ?? 'None',
+      adjacencies: adjList,
     );
   }
 }

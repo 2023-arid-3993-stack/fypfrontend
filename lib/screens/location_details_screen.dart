@@ -113,12 +113,83 @@ class LocationDetailsScreen extends StatelessWidget {
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   _infoRow(icon: Icons.category_rounded, label: 'TYPE', value: location.locationType),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                  _infoRow(icon: Icons.meeting_room_rounded, label: 'ADJACENT ROOM', value: location.adjacentRooms),
+                  _infoRow(icon: Icons.meeting_room_rounded, label: 'ADJACENT ROOM (SIDE)', value: location.adjacentRooms),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
-                  _infoRow(icon: Icons.alt_route_rounded, label: 'ADJACENT PATH / LANDMARK', value: location.adjacentPaths),
+                  _infoRow(icon: Icons.alt_route_rounded, label: 'ADJACENT LT (SIDE)', value: location.adjacentPaths),
                 ],
               ),
             ),
+            if (location.adjacencies.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'ADJACENT CONNECTIONS',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 8.5,
+                        color: Color(0xFF94A3B8),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ...location.adjacencies.map(
+                      (adj) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8.0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                adj.name,
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEEF2FF),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                adj.adjacencyType,
+                                style: const TextStyle(fontFamily: 'monospace', fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF4F46E5)),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: adj.side == 'LEFT' ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                adj.side,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: adj.side == 'LEFT' ? const Color(0xFFB45309) : const Color(0xFF15803D),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

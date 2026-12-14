@@ -110,8 +110,9 @@ class ApiService {
     required String name,
     required int floorId,
     required String type,
-    required List<int> adjacentRooms,
-    required List<int> adjacentLandmarks,
+    List<Map<String, dynamic>> adjacencies = const [],
+    List<int> adjacentRooms = const [],
+    List<int> adjacentLandmarks = const [],
   }) async {
     try {
       final res = await http.post(
@@ -121,6 +122,7 @@ class ApiService {
           "name": name,
           "floor_id": floorId,
           "location_type": type,
+          "adjacencies": adjacencies,
           "adjacent_rooms": adjacentRooms,
           "adjacent_landmarks": adjacentLandmarks,
         }),

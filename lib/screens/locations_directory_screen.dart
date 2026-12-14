@@ -226,7 +226,7 @@ class _LocationsDirectoryScreenState extends State<LocationsDirectoryScreen> {
                             Row(
                               children: [
                                 const Text(
-                                  'PATH  ',
+                                  'LT    ',
                                   style: TextStyle(
                                     fontFamily: 'monospace',
                                     fontSize: 8,
